@@ -1,39 +1,94 @@
 {
   "name": "axly",
   "version": "3.0.4",
+  "description": "Powerful Axios-based HTTP client for React and Node.js with automatic token refresh, retry with exponential backoff, request deduplication, response caching, upload/download progress, cancellation, toast notifications and multiple API configs.",
+  "keywords": [
+    "axly",
+    "axios",
+    "axios-wrapper",
+    "http-client",
+    "api-client",
+    "fetch",
+    "request",
+    "react",
+    "react-hooks",
+    "react-query",
+    "nodejs",
+    "typescript",
+    "token-refresh",
+    "refresh-token",
+    "retry",
+    "exponential-backoff",
+    "deduplication",
+    "cache",
+    "upload-progress",
+    "download-progress",
+    "abort-controller",
+    "cancellation",
+    "idempotency",
+    "toast"
+  ],
+  "homepage": "https://github.com/Harshalkatakiya/axly#readme",
+  "bugs": {
+    "url": "https://github.com/Harshalkatakiya/axly/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Harshalkatakiya/axly.git"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Harshal Katakiya",
+    "email": "katakiyaharshl001@gmail.com",
+    "url": "https://github.com/Harshalkatakiya"
+  },
   "type": "module",
-  "description": "Axly is a powerful and flexible HTTP client for React and Node.js, built on top of Axios. It simplifies API requests with many features.",
   "main": "./dist/index.js",
+  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./client": {
       "types": "./dist/client.d.ts",
-      "import": "./dist/client.js"
+      "import": "./dist/client.js",
+      "default": "./dist/client.js"
     },
     "./react": {
       "types": "./dist/react/index.d.ts",
-      "import": "./dist/react/index.js"
-    }
+      "import": "./dist/react/index.js",
+      "default": "./dist/react/index.js"
+    },
+    "./package.json": "./package.json"
   },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "sideEffects": false,
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "build": "tsc",
-    "lint": "oxlint . --fix",
     "watch": "tsc --watch",
-    "release": "tsc && npm version patch && npm publish --access public --tag latest",
+    "type-check": "tsc --noEmit",
+    "lint": "oxlint . --fix",
+    "prettier": "prettier -w -u .",
     "prettier:check": "prettier -c .",
-    "prettier": "prettier -w -u",
+    "prepublishOnly": "bun run build",
+    "release": "tsc && npm version patch && npm publish --access public --tag latest",
     "prepare": "husky"
   },
   "dependencies": {
     "axios": "^1.22.0"
   },
   "peerDependencies": {
-    "react": ">=19.3.1"
+    "react": "^19.3.1"
   },
   "peerDependenciesMeta": {
     "react": {
@@ -51,42 +106,11 @@
     "react": "^19.3.1",
     "typescript": "^7.0.2"
   },
-  "packageManager": "bun@1.4.5",
   "lint-staged": {
     "**/*": "prettier -w -u"
-  },
-  "license": "MIT",
-  "homepage": "https://www.npmjs.com/package/axly",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/Harshalkatakiya/axly.git"
-  },
-  "bugs": {
-    "url": "https://github.com/Harshalkatakiya/axly/issues"
   },
   "publishConfig": {
     "access": "public"
   },
-  "files": [
-    "dist",
-    "README.md",
-    "LICENSE"
-  ],
-  "author": {
-    "name": "Harshal Katakiya",
-    "email": "katakiyaharshl001@gmail.com",
-    "url": "https://github.com/Harshalkatakiya"
-  },
-  "keywords": [
-    "Axly",
-    "Axly Axios Wrapper",
-    "Axios Wrapper for React",
-    "Axios Wrapper for Node.js",
-    "HTTP Client for React",
-    "HTTP Client for Node.js",
-    "Axios React Hook",
-    "API Request Management",
-    "React API Client",
-    "Node.js API Client"
-  ]
+  "packageManager": "bun@1.4.5"
 }
