@@ -17,13 +17,28 @@ export class CacheStore {
   private entries = new Map<string, CacheEntry>();
   private refreshingKeys = new Set<string>();
   private timer: ReturnType<typeof setInterval> | null = null;
+  // Bumped on every invalidation: a response that was in flight across one may
+  // predate the change, so it answers its caller but is not cached.
+  private gen = 0;
 
-  constructor(private readonly sweepIntervalMs = 60_000) {}
+  constructor(
+    private readonly maxEntries = 500,
+    private readonly sweepIntervalMs = 60_000
+  ) {}
+
+  get generation(): number {
+    return this.gen;
+  }
 
   get<T = unknown>(key: string): CacheLookup<T> {
     const entry = this.entries.get(key);
     if (!entry) return MISS;
     const now = Date.now();
+    if (now < entry.staleUntil) {
+      // Least-recently-used order: a hit moves the entry to the end.
+      this.entries.delete(key);
+      this.entries.set(key, entry);
+    }
     if (now < entry.expiresAt) {
       return { status: 'fresh', response: entry.response as AxiosResponse<T> };
     }
@@ -41,11 +56,17 @@ export class CacheStore {
     swrMs: number
   ): void {
     const now = Date.now();
+    this.entries.delete(key);
     this.entries.set(key, {
       response,
       expiresAt: now + ttlMs,
       staleUntil: now + ttlMs + swrMs
     });
+    while (this.entries.size > this.maxEntries) {
+      const oldest = this.entries.keys().next().value;
+      if (oldest === undefined) break;
+      this.entries.delete(oldest);
+    }
     this.startSweep();
   }
 
@@ -61,6 +82,7 @@ export class CacheStore {
   }
 
   invalidate(predicate?: (key: string) => boolean): void {
+    this.gen++;
     if (!predicate) {
       this.entries.clear();
     } else {

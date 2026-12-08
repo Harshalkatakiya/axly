@@ -16,6 +16,24 @@ export class RequestError extends Error {
     this.response = response ?? null;
     this.code = code ?? null;
   }
+
+  /** HTTP status, or `null` when no response arrived. */
+  get status(): number | null {
+    return this.response?.status ?? null;
+  }
+
+  /** Response body, or `undefined` when no response arrived. */
+  get data(): unknown {
+    return this.response?.data;
+  }
+
+  /** An HTTP attempt that got no response at all (offline, DNS, CORS, timeout). */
+  get isNetworkError(): boolean {
+    if (this.response) return false;
+    const original = this.original as
+      { isAxiosError?: unknown; code?: unknown } | null | undefined;
+    return original?.isAxiosError === true && original.code !== 'ERR_CANCELED';
+  }
 }
 
 export class AuthError extends Error {

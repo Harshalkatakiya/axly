@@ -13,7 +13,8 @@ export class TokenManager {
   constructor(
     private config: AxlyConfig,
     private axiosFactory: () => AxiosInstance,
-    private onAccessTokenSet?: (token: string | null) => void
+    private onAccessTokenSet?: (token: string | null) => void,
+    private onRefreshed?: (tokens: RefreshTokens) => void
   ) {}
 
   async refreshTokens(): Promise<RefreshTokens> {
@@ -58,8 +59,10 @@ export class TokenManager {
       this.config.refreshToken = newRefreshToken;
     }
     this.onAccessTokenSet?.(accessToken);
-    this.config.onRefresh?.({ accessToken, refreshToken: newRefreshToken });
-    return { accessToken, refreshToken: newRefreshToken };
+    const tokens = { accessToken, refreshToken: newRefreshToken };
+    this.config.onRefresh?.(tokens);
+    this.onRefreshed?.(tokens);
+    return tokens;
   }
 
   clear(): void {

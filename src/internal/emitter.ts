@@ -24,6 +24,10 @@ export class Emitter {
     if (set.size === 0) this.handlers.delete(event);
   }
 
+  has(event: string): boolean {
+    return this.handlers.has(event);
+  }
+
   emit(event: string, ...args: unknown[]): void {
     const set = this.handlers.get(event);
     if (!set) return;

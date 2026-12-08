@@ -14,8 +14,11 @@ const canonicalStringify = (
 export const buildRequestKey = (
   method: string,
   url: string,
-  params: Record<string, string | number | boolean> | undefined,
+  params: Record<string, unknown> | undefined,
   configId: string,
-  customHeaders?: Record<string, string>
-): string =>
-  `${method}:${configId}:${url}:${canonicalStringify(params)}:${canonicalStringify(customHeaders)}`;
+  customHeaders?: Record<string, string>,
+  extra?: string
+): string => {
+  const base = `${method}:${configId}:${url}:${canonicalStringify(params)}:${canonicalStringify(customHeaders)}`;
+  return extra ? `${base}:${extra}` : base;
+};

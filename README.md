@@ -51,6 +51,22 @@ Axly is a powerful and flexible HTTP client library built on top of [Axios](http
   - [Error Handling](#error-handling)
   - [Interceptors](#interceptors)
   - [Node.js Usage](#nodejs-usage)
+- [Advanced Features (v3.1)](#-advanced-features-v31)
+  - [Typed Multi-Config Clients](#typed-multi-config-clients)
+  - [Dynamic Auth, Headers & Timeouts](#dynamic-auth-headers--timeouts)
+  - [Automatic Idempotency](#automatic-idempotency)
+  - [Handling 401s](#handling-401s)
+  - [Client Events](#client-events)
+  - [Error Messages & Helpers](#error-messages--helpers)
+  - [File Downloads](#file-downloads)
+  - [Cancellation with External Signals](#cancellation-with-external-signals)
+  - [Per-Request Context](#per-request-context)
+  - [requestData & Response Unwrapping](#requestdata--response-unwrapping)
+  - [Timeout Policies](#timeout-policies)
+  - [Chunked Batches (Imports & Sync)](#chunked-batches-imports--sync)
+  - [Server Clock](#server-clock)
+  - [Render-Efficient useAxly](#render-efficient-useaxly)
+  - [Full Example: Production App Client](#full-example-production-app-client)
 - [TypeScript](#-typescript)
 - [Migrating from v2 to v3](#-migrating-from-v2-to-v3)
 - [Best Practices](#-best-practices)
@@ -75,7 +91,17 @@ Axly is a powerful and flexible HTTP client library built on top of [Axios](http
 - **📁 File Uploads** — `upload()` helper for `FormData` with automatic multipart boundary
 - **⚠️ Typed Errors** — `RequestError`, `AuthError`, and `CancelledError`
 - **🖥️ Node.js Support** — React-free `axly/client` entry and `createAxlyNodeClient`
-- **📘 TypeScript** — Written in strict TypeScript with full generics
+- **📘 TypeScript** — Written in strict TypeScript with full generics; config maps infer typed `configId`s without casts
+- **🛡️ Automatic Idempotency** — `Idempotency-Key` on every write, kept across lost responses, persisted across reloads, identical in-flight writes coalesced
+- **🔑 Dynamic Auth & Headers** — Token getter and header function read on every request; single-flight `onUnauthorized`
+- **⏱️ Timeout Policies** — Per-request timeout functions (e.g. a short ceiling for JSON reads only)
+- **📡 Client Events** — `request`, `response`, `error`, `retry`, `refresh`, `unauthorized`, `invalidate` with timing — for logging, breadcrumbs and error reporting
+- **📥 Downloads** — `download()` validates the file type, reads JSON error bodies, and saves using the server's file name
+- **⚡ Render-Efficient Hooks** — `useAxly` re-renders only for the state fields a component actually reads
+- **📦 `requestData` + `unwrap`** — Resolve straight to the payload (`res.data.data` once per config, not per call)
+- **🧾 Form Field Errors** — `getFieldErrors` maps Zod / express-validator / Laravel envelopes to `items[0].qty`-style field names
+- **🧱 Chunked Batches** — `runInChunks` for imports and sync uploads: per-chunk retry, stop signal, circuit breaker, progress
+- **🔒 Stale-Token Guard** — A 401 for a token that is no longer current never signs the new session out
 
 ---
 
@@ -1085,8 +1111,7 @@ const client = createAxlyClient({
 
 ```typescript
 // No React needed
-import { createAxlyNodeClient } from 'axly/client';
-import type { RequestError } from 'axly';
+import { createAxlyNodeClient, RequestError } from 'axly/client';
 
 const client = createAxlyNodeClient({
   baseURL: 'https://api.example.com',
@@ -1100,14 +1125,406 @@ try {
     retry: 3
   });
 } catch (err) {
-  // `axly/client` does not export the error classes; check `name` instead of `instanceof`
-  if (err instanceof Error && err.name === 'RequestError') {
-    console.error((err as RequestError).response?.status);
-  }
+  // `axly/client` exports the error classes and all helpers too
+  if (err instanceof RequestError) console.error(err.status);
 }
 ```
 
 If React is installed in the project, you can also import everything from `axly`.
+
+---
+
+## 🧩 Advanced Features (v3.1)
+
+Everything below is opt-in and backward compatible, with one exception: `authScheme` left `undefined` now sends `Bearer <token>`, as the docs always said.
+
+### Typed Multi-Config Clients
+
+Pass a map of configs. Its keys become the typed `configId`s, so you don't need an `as Record<string, AxlyConfig>` cast. When a request names no `configId`, axly uses `clientOptions.defaultConfigId`, then `'default'`, then the first config.
+
+```typescript
+const client = createAxlyClient(
+  {
+    mainBackend: { baseURL: '/api' },
+    fastsend: { baseURL: 'https://fs.example.com' }
+  },
+  { defaultConfigId: 'mainBackend', cacheMaxEntries: 500 }
+);
+
+await client.request({ method: 'GET', url: '/users' }); // → mainBackend
+await client.request({ method: 'GET', url: '/x', configId: 'fastsend' });
+// client.request({ ..., configId: 'typo' })  ← compile error
+```
+
+### Dynamic Auth, Headers & Timeouts
+
+```typescript
+createAxlyClient({
+  baseURL: '/api',
+  withCredentials: true,
+  // Read on EVERY request (sync or async), so it can depend on the current route/user.
+  tokenCallbacks: { getAccessToken: () => resolveTokenForCurrentRoute() },
+  // Static object, or a function read per request (null/undefined values are skipped).
+  headers: () => ({ 'X-Store-Scope': scopeTokens().join(',') || null }),
+  // A number, or a policy per request. An explicit per-request `timeout` always wins.
+  timeout: ({ method, responseType }) =>
+    method === 'GET' && responseType !== 'blob' ? 45_000 : undefined,
+  retryDelay: (attempt) => 500 * 2 ** attempt, // a `Retry-After` header is always honoured
+  axiosConfig: { xsrfCookieName: 'csrf' } // any other axios instance default
+});
+```
+
+Uploads (120 s) and downloads (15 min) keep their own defaults. A numeric `timeout` is meant for ordinary calls, so it does not apply to them. A timeout function does.
+
+Per request, you can also pass `withCredentials`, `signal`, `retryDelay`, `idempotencyKey`, and `axiosOptions` (raw axios options, merged last).
+
+Every request carries `config.axlyMeta = { configId, startedAt, attempt, idempotencyKey? }`. Interceptors and `errorHandler` can read the timing without stamping it themselves.
+
+### Automatic Idempotency
+
+A slow network turns one save into several in two ways: the user taps again while the first request is still in flight, or retries after a "failure" whose response was simply lost. Turn on `idempotency` and every write is protected:
+
+```typescript
+createAxlyClient({
+  baseURL: '/api',
+  idempotency: true
+  // or { header, methods, coalesce, storage, storageKey, maxAge, maxStored, inProgressCodes, generateKey }
+});
+```
+
+- POST/PUT/PATCH/DELETE get an `Idempotency-Key`, derived from method + URL + params + body (FormData files by name/size/type).
+- An identical write that is still in flight is not sent again. The second caller gets the first one's response.
+- After success or a definite refusal (4xx), the next identical write gets a fresh key. If the outcome is unknown (no response, 408, 429, 5xx, or a 409 with code `IDEMPOTENT_REQUEST_IN_PROGRESS`), axly keeps the key. It's persisted to `localStorage`, so the user's retry, even after a reload, is replayed by the server instead of writing twice.
+- A keyed write retries on exactly those unknown outcomes.
+- A caller-owned key is never replaced: `idempotencyKey: key`, or the header in `customHeaders`. Use `idempotencyKey: false` to opt one request out.
+
+Form-owned keys (one key per record across taps):
+
+```tsx
+import {
+  useIdempotencyKey,
+  idempotentRequest,
+  fingerprintBody,
+  isReplayedResponse
+} from 'axly';
+
+const idem = useIdempotencyKey({ persistKey: 'sales-order:new' });
+try {
+  const res = await request({
+    method: 'POST',
+    url: '/orders',
+    data: body,
+    ...idempotentRequest(idem.take(fingerprintBody(body)))
+  });
+  idem.settle();
+  if (isReplayedResponse(res))
+    toast('This order was already saved by an earlier attempt.');
+} catch (err) {
+  idem.settle(err); // keeps the key only when nobody knows whether it landed
+}
+```
+
+Also exported: `createIdempotencyKey`, `isIndeterminateError`, `isDefiniteRefusal`.
+
+To tell the user why a keyed save was stopped:
+
+```typescript
+import {
+  isRequestInProgress,
+  isIdempotencyKeyReused,
+  isReplayedResponse
+} from 'axly';
+
+if (isRequestInProgress(err))
+  toast.warning('Still saving — check the list before saving again.');
+else if (isIdempotencyKeyReused(err))
+  toast.warning('Your previous save may have gone through — check the list.');
+// on success:
+if (isReplayedResponse(res))
+  toast.info('Already saved by an earlier attempt — nothing new was created.');
+```
+
+Both take an optional list of server codes (defaults `['IDEMPOTENT_REQUEST_IN_PROGRESS']` and `['IDEMPOTENCY_KEY_REUSED']`).
+
+### Handling 401s
+
+```typescript
+createAxlyClient({
+  baseURL: '/api',
+  // Only a 401 on a request that CARRIED an Authorization header (a wrong password on the login form does not).
+  // Awaited before the request rejects; concurrent 401s share a single call.
+  onUnauthorized: async (err) => {
+    if ((await checkSession()) === 'invalid') {
+      markPageTerminating();
+      logout();
+      location.href = '/login';
+    }
+  },
+  shouldHandleUnauthorized: (err) => !err.config?.url?.includes('/auth/')
+});
+```
+
+A 401 whose `Authorization` no longer matches the current token is ignored: the user signed out, or signed in as someone else, while that request was in flight, so the 401 belongs to a session that is already gone. Set `ignoreStaleUnauthorized: false` to turn this off. A request that set its own `Authorization` header is never treated as stale.
+
+### Client Events
+
+```typescript
+client.on('request', (e) => {}); // { configId, method, url, config }
+client.on('response', (e) =>
+  addBreadcrumb(`${e.method} ${e.url}`, { status: e.status, ms: e.durationMs })
+);
+client.on('error', (e) => {
+  // e.status, e.durationMs, e.error, e.isNetworkError, e.pageTerminating
+  if (e.isNetworkError && !e.pageTerminating) probeConnectivity();
+  if ((e.status ?? 0) >= 500 || (e.isNetworkError && !e.pageTerminating))
+    reportError(e.error);
+});
+client.on('retry', (e) => {}); // { attempt, delayMs, error }
+client.on('refresh', (tokens) => {});
+client.on('unauthorized', (err) => {});
+client.on('invalidate', () => {}); // e.g. re-render previews when the cache is cleared
+```
+
+Event payloads are only built when a listener exists. `pageTerminating` is true for requests killed by the page unloading. Axly tracks `pagehide`/`pageshow` automatically; call `markPageTerminating()` right before a scripted `location.href = …`.
+
+`errorHandler` still runs first. If it returns a response (e.g. an offline fallback), the request succeeds and no `error` event or toast fires.
+
+### Error Messages & Helpers
+
+```typescript
+import {
+  getErrorMessage,
+  getErrorMessageAsync,
+  getErrorStatus,
+  getServerErrorCode,
+  isNetworkError,
+  isTimeoutError,
+  isCancelledError
+} from 'axly';
+
+toast.error(getErrorMessage(err, 'Could not save the order.'));
+```
+
+`getErrorMessage` returns the first of these that applies:
+
+1. The server's own message. It understands `{ message }`, `{ error }`, `{ error: { message, issues, fieldErrors } }`, `{ errors: [] }`, `{ detail }`, and plain text; it never returns an HTML error page.
+2. A readable line for the status. Override it with `{ statusMessages, networkMessage, serverMessage, extract }`.
+3. Your fallback. Axios's "Request failed with status code 403" is never shown.
+
+#### Form field errors
+
+```typescript
+import { getFieldErrors } from 'axly';
+
+const fields = getFieldErrors<'name' | `items[${number}].qty`>(err);
+// { 'items[0].qty': 'Required', name: 'Too short' }
+form.setErrors(fields);
+```
+
+It understands Zod `issues` (full paths, so `['items', 0, 'qty']` → `items[0].qty`), `fieldErrors` maps, express-validator / FastAPI `errors: [{ param | loc, msg }]` and Laravel/Rails `errors: { field: [...] }`. These can sit at the top level of the body or under `error`. Change the path format with `{ formatPath }`, or plug in your own envelope with `{ extract }`.
+
+`RequestError` now has `status`, `data` and `isNetworkError`. For `responseType: 'blob'` requests, error bodies are read back into JSON automatically (`parseErrorBlobs`, default `true`), so the message is available synchronously.
+
+### File Downloads
+
+```typescript
+const { download } = useAxly(client);
+
+await download({
+  url: '/reports/sales.xlsx',
+  method: 'POST',
+  data: filters,
+  expectedType: 'spreadsheetml'
+});
+// → validates non-empty + MIME type (a JSON error sent with a 200 throws its message),
+//   names the file from Content-Disposition (or `fileName`), saves it in the browser.
+
+const { blob } = await client.download({
+  url: '/orders/1/pdf',
+  save: false
+});
+showBlobInWindow(previewWindow, blob);
+```
+
+`saveBlobAsFile`, `showBlobInWindow` and `parseContentDispositionFileName` are exported too.
+
+To cache generated files (e.g. a document PDF opened for View, then Print, then Share), give `download` a cache and turn on dedupe:
+
+```typescript
+const { blob } = await client.download({
+  url: `/quotations/${id}/pdf`,
+  save: false,
+  cache: { ttl: 5 * 60_000, key: quotation.updatedAt }, // an edit busts it
+  dedupe: true // View + Download clicked together → one request
+});
+
+client.invalidate({ url: /\/pdf/ }); // e.g. after document settings change
+client.on('invalidate', () => rerenderPreviews());
+```
+
+The cache key includes `responseType` and `baseURL`, so a blob download never collides with a JSON read of the same URL. The cache is LRU-bounded.
+
+### Cancellation with External Signals
+
+```typescript
+useQuery({
+  queryKey: ['users', params],
+  queryFn: ({ signal }) =>
+    request({ method: 'GET', url: '/users', params, signal }).then(
+      (r) => r.data
+    )
+});
+```
+
+### Per-Request Context
+
+Pass app-level flags to your interceptors, custom adapters and `errorHandler` without marker headers. A header would have to be stripped before it reaches the wire, or it triggers a CORS preflight. `context` lands on `config.axlyMeta.context` and is never sent.
+
+```typescript
+await request({
+  method: 'POST',
+  url: entry.url,
+  data: entry.body,
+  idempotencyKey: entry.key,
+  context: { offlineBypass: true }
+});
+
+// interceptor / adapter / errorHandler:
+if (config.axlyMeta?.context?.offlineBypass) return config;
+```
+
+A FormData body sent with a bare `multipart/form-data` content type (no boundary) has that header dropped, so the runtime sets it with the boundary.
+
+### requestData & Response Unwrapping
+
+Most calls only want the body, and often only the `data` field inside it. Set `unwrap` once per config, then use `requestData`:
+
+```typescript
+const client = createAxlyClient({
+  baseURL: '/api',
+  unwrap: (body) => (body as { data: unknown }).data
+});
+
+const user = await client.requestData<User>({ method: 'GET', url: '/me' });
+// Same as: (await client.request<{ data: User }>({ ... })).data.data
+
+// Need `meta` too? Skip unwrap for this call:
+const page = await requestData<{ data: Row[]; meta: Meta }>({
+  method: 'POST',
+  url: '/rows/list',
+  data: filters,
+  unwrap: false
+});
+
+useQuery({
+  queryKey: ['me'],
+  queryFn: ({ signal }) =>
+    requestData<User>({ method: 'GET', url: '/me', signal })
+});
+```
+
+`useAxly` returns `requestData` too. Without `unwrap`, `requestData` resolves with the raw body. To type helpers that take a request function, use `AxlyRequestFn<C>` / `AxlyRequestDataFn<C>` instead of `ReturnType<typeof useAxly>['request']`.
+
+### Timeout Policies
+
+```typescript
+import { createTimeoutPolicy } from 'axly';
+
+createAxlyClient({
+  baseURL: '/api',
+  // JSON reads fail fast on a dead socket; writes and file transfers keep axly's defaults.
+  timeout: createTimeoutPolicy({ read: 45_000 /*, write, transfer */ })
+});
+```
+
+A transfer is a blob, arraybuffer or stream response, or a FormData or Blob body. Any kind you leave out falls back to axly's default: 100s, or 120s for uploads and 15 min for downloads. An explicit per-request `timeout` always wins.
+
+### Chunked Batches (Imports & Sync)
+
+```typescript
+import { runInChunks } from 'axly';
+
+const summary = await runInChunks({
+  items: rows,
+  chunkSize: 500,
+  run: (chunk, { signal }) =>
+    client.requestData<ChunkResult>({
+      method: 'POST',
+      url: '/customers/import',
+      data: { rows: chunk },
+      signal
+    }),
+  retry: 4, // per chunk, only for no-response / 408 / 429 / 5xx (`shouldRetry` to change)
+  maxConsecutiveFailures: 3, // API down → stop instead of grinding through the file
+  signal: stopController.signal, // stops BETWEEN chunks; a sent chunk always finishes
+  onProgress: ({ processedItems, totalItems }) =>
+    setProgress(processedItems / totalItems)
+});
+
+// Every chunk is reported: 'fulfilled' (result), 'rejected' (error) or 'skipped' (never sent).
+const leftOver = summary.chunks
+  .filter((c) => c.status !== 'fulfilled')
+  .flatMap((c) => c.items);
+```
+
+`summary.stoppedBy` is `'abort'`, `'failures'` or `null`. With automatic idempotency on, a chunk whose response was lost is replayed by the server on retry, not written twice. Set `abortInFlight: true` if the stop signal should also abort the chunk on the wire.
+
+### Server Clock
+
+Turn on `trackServerTime: true` to learn the device-to-server clock offset from `Date` response headers. Your server must expose `Date` via CORS. Then use `client.serverNow()` for the server's time and `client.getServerTimeOffset()` for the offset in ms.
+
+### Render-Efficient useAxly
+
+`useAxly` re-renders a component only for the state fields it actually reads:
+
+```tsx
+const { request } = useAxly(client); // never re-renders, no progress listeners attached
+const { request, isLoading } = useAxly(client); // re-renders only when isLoading changes
+const { request, uploadProgress } = useAxly(client); // progress tracked only here
+```
+
+`useAxlyQuery` now refetches when the request's method, URL, params or body change. It also aborts superseded fetches and fetches still running at unmount.
+
+### Full Example: Production App Client
+
+```typescript
+import {
+  createAxlyClient,
+  createTimeoutPolicy,
+  markPageTerminating
+} from 'axly';
+
+export const axlyClient = createAxlyClient(
+  {
+    mainBackend: {
+      baseURL: config.apiURL,
+      withCredentials: true,
+      tokenCallbacks: { getAccessToken: () => tokenStorage.get() },
+      timeout: createTimeoutPolicy({ read: 45_000 }),
+      unwrap: (body) => (body as { data: unknown }).data,
+      idempotency: true,
+      trackServerTime: true,
+      responseInterceptors: [(res) => relabel(res)],
+      errorHandler: async (err) =>
+        (await offlineFallback(err)) ?? Promise.reject(err),
+      onUnauthorized: () => {
+        markPageTerminating();
+        auth.logout();
+        location.href = '/login';
+      }
+    },
+    publicBackend: { baseURL: config.apiURL, idempotency: true }
+  },
+  { defaultConfigId: 'mainBackend' }
+);
+
+axlyClient.on('error', (e) => {
+  if (e.pageTerminating) return;
+  if (e.isNetworkError) emitNetworkRequestFailed();
+  if (e.isNetworkError || (e.status ?? 0) >= 500)
+    reportError(e.error, { url: e.url, ms: e.durationMs });
+});
+```
 
 ---
 

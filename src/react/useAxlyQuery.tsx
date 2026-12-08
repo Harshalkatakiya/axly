@@ -1,5 +1,5 @@
 import type { AxiosResponse } from 'axios';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AxlyClient,
   AxlyQueryOptions,
@@ -28,6 +28,7 @@ const useAxlyQuery = <T = unknown, D = unknown, C extends string = 'default'>(
   const [isFetching, setIsFetching] = useState(false);
 
   const mountedRef = useRef(true);
+  const abortRef = useRef<AbortController | null>(null);
   // Monotonic id of the latest fetch; responses from older fetches are dropped
   // so an overlapping interval/refetch can't overwrite newer data.
   const seqRef = useRef(0);
@@ -39,19 +40,30 @@ const useAxlyQuery = <T = unknown, D = unknown, C extends string = 'default'>(
     if (!mountedRef.current) return;
     const seq = ++seqRef.current;
     const isCurrent = () => mountedRef.current && seq === seqRef.current;
+    // A newer fetch supersedes the one still running — abort it.
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     setIsFetching(true);
     setStatus('loading');
     try {
-      const response = await (client as AxlyClient<C>).request<T, D>(
-        requestRef.current
-      );
+      const current = requestRef.current;
+      // Forward the caller's own signal by hand (`AbortSignal.any` is missing
+      // in older WebViews).
+      const external = current.signal;
+      const forward = (): void => controller.abort();
+      if (external?.aborted) controller.abort();
+      else external?.addEventListener('abort', forward, { once: true });
+      const response = await (client as AxlyClient<C>)
+        .request<T, D>({ ...current, signal: controller.signal })
+        .finally(() => external?.removeEventListener('abort', forward));
       if (!isCurrent()) return;
       setData(response);
       setError(null);
       setStatus('success');
       onSuccessRef.current?.(response);
     } catch (err) {
-      if (!isCurrent()) return;
+      if (!isCurrent() || controller.signal.aborted) return;
       const normalizedError =
         err instanceof Error ? err : new Error(String(err));
       setError(normalizedError);
@@ -66,13 +78,40 @@ const useAxlyQuery = <T = unknown, D = unknown, C extends string = 'default'>(
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      abortRef.current?.abort();
     };
   }, []);
 
+  // Identity of the request: a change in method/url/params/body refetches.
+  const requestKey = useMemo(() => {
+    try {
+      return JSON.stringify([
+        request.configId,
+        request.method,
+        request.baseURL,
+        request.url,
+        request.params,
+        request.data
+      ]);
+    } catch {
+      return `${String(request.method)}:${request.url}`;
+    }
+  }, [
+    request.configId,
+    request.method,
+    request.baseURL,
+    request.url,
+    request.params,
+    request.data
+  ]);
+  const lastKeyRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (!enabled) return;
-    if (refetchOnMount) void runFetch();
-  }, [enabled, refetchOnMount, runFetch]);
+    const isFirst = lastKeyRef.current === null;
+    lastKeyRef.current = requestKey;
+    if (refetchOnMount || !isFirst) void runFetch();
+  }, [enabled, refetchOnMount, runFetch, requestKey]);
 
   useEffect(() => {
     if (!enabled || !refetchInterval) return;
