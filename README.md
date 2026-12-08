@@ -6,6 +6,7 @@
 [![npm downloads](https://img.shields.io/npm/dm/axly.svg)](https://www.npmjs.com/package/axly)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Ready-blue.svg)](https://www.typescriptlang.org/)
+[![Node.js](https://img.shields.io/node/v/axly.svg)](https://nodejs.org/)
 
 </div>
 
@@ -132,9 +133,11 @@ bun add axly
 
 ### Requirements
 
-- Axly is **ESM-only** (`"type": "module"`, `import` exports only). Use `import`, not `require`.
-- `axios` is installed automatically as a dependency.
-- `react` (`>=19.3.1`) is an **optional** peer dependency, needed only for the hooks.
+- **Node.js 18 or newer** (`engines.node: ">=18"`).
+- Axly is **ESM-only** (`"type": "module"`, ESM builds only). Use `import`, not `require`.
+- `axios` (`^1.22.0`) is installed automatically as a dependency.
+- `react` (`^19.3.1`) is an **optional** peer dependency, needed only for the hooks.
+- Type definitions ship with the package, so no `@types/axly` is needed.
 
 ---
 
@@ -2539,7 +2542,9 @@ The project uses [Bun](https://bun.sh/) and TypeScript (`tsc` emits to `dist/`, 
 bun install
 bun run build           # compile to dist/
 bun run watch           # compile in watch mode
+bun run type-check      # type-check without emitting (tsc --noEmit)
 bun run lint            # oxlint --fix
+bun run prettier        # format all files
 bun run prettier:check  # check formatting
 ```
 
@@ -2553,7 +2558,7 @@ src/
 └── react/                # useAxly, useAxlyQuery, useAxlyMutation, useIdempotencyKey  (axly/react)
 ```
 
-A Husky pre-commit hook runs Prettier (via lint-staged), oxlint, and the TypeScript build.
+A Husky pre-commit hook runs Prettier (via lint-staged), oxlint, and the TypeScript build. `prepublishOnly` rebuilds `dist/` before every `npm publish`, so a stale build is never published.
 
 ---
 
