@@ -9,7 +9,7 @@
 
 </div>
 
-Axly is a powerful and flexible HTTP client library built on top of [Axios](https://axios-http.com/), designed for seamless API interactions in both browser and Node.js environments. It provides automatic token refreshing, retry with exponential backoff, upload/download progress tracking, request deduplication, response caching with stale-while-revalidate, toast notifications (browser-only), request cancellation, React hooks, and support for multiple API configurations in a single client.
+Axly is an HTTP client built on top of [Axios](https://axios-http.com/) for browsers, React and Node.js. One client gives you token handling with automatic refresh, retries with backoff, request deduplication, response caching with stale-while-revalidate, automatic idempotency keys for writes, upload/download progress, file downloads, cancellation, toast notifications, typed events, readable error messages, and React hooks — across one or many API configurations.
 
 ---
 
@@ -22,50 +22,65 @@ Axly is a powerful and flexible HTTP client library built on top of [Axios](http
 - [Core Concepts](#-core-concepts)
   - [Single Configuration](#single-configuration)
   - [Multiple Configurations](#multiple-configurations)
+  - [Client Options](#client-options)
   - [Request Lifecycle](#request-lifecycle)
 - [API Reference](#-api-reference)
   - [createAxlyClient](#createaxlyclient)
+  - [AxlyConfig](#axlyconfig)
   - [createAxlyNodeClient](#createaxlynodeclient)
   - [client.request](#clientrequest)
+  - [RequestOptions](#requestoptions)
+  - [client.requestData](#clientrequestdata)
   - [client.upload](#clientupload)
+  - [client.download](#clientdownload)
   - [Token & Header Methods](#token--header-methods)
   - [client.invalidate](#clientinvalidate)
+  - [client.on (Events)](#clienton-events)
   - [Other Client Methods](#other-client-methods)
   - [useAxly](#useaxly)
   - [useAxlyQuery](#useaxlyquery)
   - [useAxlyMutation](#useaxlymutation)
+  - [useIdempotencyKey](#useidempotencykey)
   - [Error Classes](#error-classes)
   - [Utilities](#utilities)
 - [Usage Guides](#-usage-guides)
   - [Basic Requests](#basic-requests)
-  - [Authentication & Automatic Token Refresh](#authentication--automatic-token-refresh)
+  - [Query Params, Headers & Content Types](#query-params-headers--content-types)
+  - [requestData & Response Unwrapping](#requestdata--response-unwrapping)
+  - [Authentication (Single Token)](#authentication-single-token)
+  - [Access + Refresh Tokens](#access--refresh-tokens)
   - [Token Callbacks](#token-callbacks)
   - [Custom Auth Scheme](#custom-auth-scheme)
+  - [Handling 401s (onUnauthorized)](#handling-401s-onunauthorized)
+  - [Dynamic Headers](#dynamic-headers)
+  - [Cookies & withCredentials](#cookies--withcredentials)
+  - [Timeouts & Timeout Policies](#timeouts--timeout-policies)
   - [Retry Logic](#retry-logic)
   - [Request Deduplication](#request-deduplication)
   - [Response Caching](#response-caching)
   - [Progress Tracking](#progress-tracking)
   - [File Upload](#file-upload)
+  - [File Download](#file-download)
+  - [Opening a File in a New Tab](#opening-a-file-in-a-new-tab)
   - [Request Cancellation](#request-cancellation)
+  - [External Abort Signals (TanStack Query)](#external-abort-signals-tanstack-query)
   - [Toast Notifications](#toast-notifications)
   - [Error Handling](#error-handling)
+  - [Readable Error Messages](#readable-error-messages)
+  - [Form Field Errors](#form-field-errors)
+  - [Global errorHandler](#global-errorhandler)
   - [Interceptors](#interceptors)
-  - [Node.js Usage](#nodejs-usage)
-- [Advanced Features (v3.1)](#-advanced-features-v31)
-  - [Typed Multi-Config Clients](#typed-multi-config-clients)
-  - [Dynamic Auth, Headers & Timeouts](#dynamic-auth-headers--timeouts)
-  - [Automatic Idempotency](#automatic-idempotency)
-  - [Handling 401s](#handling-401s)
-  - [Client Events](#client-events)
-  - [Error Messages & Helpers](#error-messages--helpers)
-  - [File Downloads](#file-downloads)
-  - [Cancellation with External Signals](#cancellation-with-external-signals)
   - [Per-Request Context](#per-request-context)
-  - [requestData & Response Unwrapping](#requestdata--response-unwrapping)
-  - [Timeout Policies](#timeout-policies)
+  - [Request Metadata (axlyMeta)](#request-metadata-axlymeta)
+  - [Automatic Idempotency](#automatic-idempotency)
+  - [Caller-Owned Idempotency Keys](#caller-owned-idempotency-keys)
+  - [Form-Owned Keys with useIdempotencyKey](#form-owned-keys-with-useidempotencykey)
+  - [Client Events & Logging](#client-events--logging)
+  - [Page Teardown Detection](#page-teardown-detection)
   - [Chunked Batches (Imports & Sync)](#chunked-batches-imports--sync)
   - [Server Clock](#server-clock)
-  - [Render-Efficient useAxly](#render-efficient-useaxly)
+  - [Raw Axios Access](#raw-axios-access)
+  - [Node.js Usage](#nodejs-usage)
   - [Full Example: Production App Client](#full-example-production-app-client)
 - [TypeScript](#-typescript)
 - [Migrating from v2 to v3](#-migrating-from-v2-to-v3)
@@ -78,30 +93,28 @@ Axly is a powerful and flexible HTTP client library built on top of [Axios](http
 
 ## ✨ Features
 
-- **🔌 Axios Integration** — Every config gets its own Axios instance with full interceptor support
-- **🔀 Multiple Configurations** — Several APIs (base URLs, auth setups) behind one client, selected per request with a typed `configId`
-- **⚛️ React Hooks** — `useAxly`, `useAxlyQuery`, and `useAxlyMutation`
-- **🔐 Token Management** — Single-token or access + refresh token modes, with automatic refresh on `401`
-- **🔄 Smart Retries** — Exponential backoff with jitter; retries only transient failures by default, customizable via `shouldRetry`
-- **♻️ Request Deduplication** — Identical concurrent `GET` requests share one network call
-- **💾 Response Caching** — TTL-based `GET` caching with optional stale-while-revalidate and pattern-based invalidation
-- **📊 Progress Tracking** — Throttled upload and download progress (fires only when the percentage changes)
-- **🎨 Toast Notifications** — Plug in any toast library; messages are HTML-stripped (browser-only)
-- **❌ Request Cancellation** — `AbortController`-based, including during retry back-off
-- **📁 File Uploads** — `upload()` helper for `FormData` with automatic multipart boundary
-- **⚠️ Typed Errors** — `RequestError`, `AuthError`, and `CancelledError`
-- **🖥️ Node.js Support** — React-free `axly/client` entry and `createAxlyNodeClient`
-- **📘 TypeScript** — Written in strict TypeScript with full generics; config maps infer typed `configId`s without casts
-- **🛡️ Automatic Idempotency** — `Idempotency-Key` on every write, kept across lost responses, persisted across reloads, identical in-flight writes coalesced
-- **🔑 Dynamic Auth & Headers** — Token getter and header function read on every request; single-flight `onUnauthorized`
-- **⏱️ Timeout Policies** — Per-request timeout functions (e.g. a short ceiling for JSON reads only)
-- **📡 Client Events** — `request`, `response`, `error`, `retry`, `refresh`, `unauthorized`, `invalidate` with timing — for logging, breadcrumbs and error reporting
-- **📥 Downloads** — `download()` validates the file type, reads JSON error bodies, and saves using the server's file name
-- **⚡ Render-Efficient Hooks** — `useAxly` re-renders only for the state fields a component actually reads
-- **📦 `requestData` + `unwrap`** — Resolve straight to the payload (`res.data.data` once per config, not per call)
-- **🧾 Form Field Errors** — `getFieldErrors` maps Zod / express-validator / Laravel envelopes to `items[0].qty`-style field names
-- **🧱 Chunked Batches** — `runInChunks` for imports and sync uploads: per-chunk retry, stop signal, circuit breaker, progress
-- **🔒 Stale-Token Guard** — A 401 for a token that is no longer current never signs the new session out
+- **🔐 Token Management** — Single token or access + refresh tokens, sync or async token getters, custom auth schemes
+- **🔄 Automatic Token Refresh** — On a `401`, one shared refresh call, then the request is replayed with the new token
+- **🚪 `onUnauthorized`** — One callback for a real session expiry (never for a wrong-password `401` or a stale token)
+- **🔁 Smart Retries** — Exponential backoff with jitter, `Retry-After` support, custom predicates and delays
+- **🧷 Automatic Idempotency** — `Idempotency-Key` headers for writes, kept across lost responses and reloads, with in-flight coalescing
+- **📊 Progress Tracking** — Upload and download progress, throttled to whole-percent changes
+- **📥 File Downloads** — Blob download with type validation, `Content-Disposition` file names and browser save
+- **🧠 Request Deduplication** — Identical concurrent `GET`s share one network call
+- **💾 Response Caching** — TTL, stale-while-revalidate, custom cache keys, LRU limit, targeted invalidation
+- **⏱ Timeout Policies** — Separate defaults for reads, writes and file transfers
+- **🛑 Cancellation** — `cancelable` requests, external `AbortSignal`s, cancellable retry waits
+- **🔔 Toasts** — Plug in any toast library; success and error toasts with server messages (browser only)
+- **🧯 Error Helpers** — `getErrorMessage`, `getFieldErrors`, `isNetworkError` and more for real-world API envelopes
+- **📡 Typed Events** — `request`, `response`, `error`, `retry`, `refresh`, `unauthorized`… for logging and metrics
+- **🎛 Multiple Configurations** — Several APIs in one client with typed `configId`s
+- **⚛️ React Hooks** — `useAxly`, `useAxlyQuery`, `useAxlyMutation`, `useIdempotencyKey`
+- **⚡ Render-Efficient** — `useAxly` re-renders only for the state fields a component reads
+- **📦 `requestData` + `unwrap`** — Resolve straight to the payload of a `{ data, message }` envelope
+- **🧱 Chunked Batches** — `runInChunks` for bulk imports: per-chunk retry, stop signal, circuit breaker, progress
+- **🕒 Server Clock** — Learn the server-time offset from `Date` headers
+- **🖥 Node.js Ready** — React-free `axly/client` entry and `createAxlyNodeClient`
+- **📘 TypeScript First** — Strict types, generics for request and response bodies
 
 ---
 
@@ -127,13 +140,24 @@ bun add axly
 
 ## 🧭 Entry Points
 
-| Import path   | Contains                                                                | Needs React? |
-| ------------- | ----------------------------------------------------------------------- | ------------ |
-| `axly`        | Everything: clients, hooks, types, error classes, utilities             | Yes          |
-| `axly/client` | `createAxlyClient`, `createAxlyNodeClient`                              | No           |
-| `axly/react`  | `useAxly` (named and default export), `useAxlyQuery`, `useAxlyMutation` | Yes          |
+| Import path   | Contains                                                                              | Needs React? |
+| ------------- | ------------------------------------------------------------------------------------- | ------------ |
+| `axly`        | Everything: clients, hooks, types, error classes, utilities                           | Yes          |
+| `axly/client` | `createAxlyClient`, `createAxlyNodeClient`, error classes, utilities, types           | No           |
+| `axly/react`  | `useAxly` (default and named), `useAxlyQuery`, `useAxlyMutation`, `useIdempotencyKey` | Yes          |
 
-> The root `axly` entry re-exports the React hooks, so it imports `react` at load time. In a Node.js project **without React installed**, import the client from `axly/client` (see [Node.js Usage](#nodejs-usage)). Type-only imports (`import type { ... } from 'axly'`) are always safe because they are erased at compile time.
+> The root `axly` entry re-exports the React hooks, so it imports `react` at load time. In a project **without React** (Node.js scripts, servers, workers), import from `axly/client`. Type-only imports (`import type { ... } from 'axly'`) are always safe because they are erased at compile time.
+
+```typescript
+// React app
+import { createAxlyClient, useAxlyQuery, getErrorMessage } from 'axly';
+
+// Node.js / no React
+import { createAxlyNodeClient, getErrorMessage } from 'axly/client';
+
+// Only the hooks
+import useAxly, { useAxlyQuery, useAxlyMutation } from 'axly/react';
+```
 
 ---
 
@@ -144,57 +168,63 @@ bun add axly
 ```typescript
 // apiClient.ts
 import { createAxlyClient } from 'axly';
+import { toast } from 'sonner';
 
-const apiClient = createAxlyClient({
+export const apiClient = createAxlyClient({
   baseURL: 'https://api.example.com',
   token: localStorage.getItem('authToken'),
-  toastHandler: (message, type) => console.log(`[${type}]`, message)
+  toastHandler: (message, type) =>
+    type === 'error' ? toast.error(message) : toast.success(message)
 });
-
-export default apiClient;
 ```
 
 ### 2. Fetch data with `useAxlyQuery`
 
 ```tsx
 import { useAxlyQuery } from 'axly';
-import apiClient from './apiClient';
+import { apiClient } from './apiClient';
 
 interface User {
   id: number;
   name: string;
+  email: string;
 }
 
-const UserList = () => {
+export function UserList() {
   const { data, isLoading, error, refetch } = useAxlyQuery<User[]>({
     client: apiClient,
     request: { method: 'GET', url: '/users' }
   });
 
-  if (isLoading && !data) return <p>Loading...</p>;
+  if (isLoading && !data) return <p>Loading…</p>;
   if (error) return <p>Error: {error.message}</p>;
 
   return (
     <>
-      <button onClick={() => refetch()}>Reload</button>
+      <button onClick={() => void refetch()}>Refresh</button>
       <ul>
-        {data?.data.map((u) => (
-          <li key={u.id}>{u.name}</li>
+        {data?.data.map((user) => (
+          <li key={user.id}>{user.name}</li>
         ))}
       </ul>
     </>
   );
-};
+}
 ```
 
 ### 3. Write data with `useAxlyMutation`
 
 ```tsx
 import { useAxlyMutation } from 'axly';
-import apiClient from './apiClient';
+import { apiClient } from './apiClient';
 
-const CreateUser = () => {
-  const { mutate, isPending } = useAxlyMutation({
+interface NewUser {
+  name: string;
+  email: string;
+}
+
+export function CreateUser() {
+  const { mutate, isPending, error } = useAxlyMutation<User, NewUser>({
     client: apiClient,
     onSuccess: () => apiClient.invalidate({ url: '/users' })
   });
@@ -206,20 +236,31 @@ const CreateUser = () => {
         mutate({
           method: 'POST',
           url: '/users',
-          data: { name: 'Jane Doe' },
-          successToast: true
+          data: { name: 'Jane', email: 'jane@example.com' },
+          successToast: true,
+          errorToast: true
         })
       }>
-      {isPending ? 'Creating...' : 'Create User'}
+      {isPending ? 'Saving…' : 'Create user'}
+      {error && <span> — {error.message}</span>}
     </button>
   );
-};
+}
 ```
 
 ### 4. Or call the client directly
 
 ```typescript
-const { data } = await apiClient.request<User[]>({
+import { apiClient } from './apiClient';
+
+const response = await apiClient.request<User[]>({
+  method: 'GET',
+  url: '/users'
+});
+console.log(response.status, response.data);
+
+// Only the body:
+const users = await apiClient.requestData<User[]>({
   method: 'GET',
   url: '/users'
 });
@@ -231,57 +272,81 @@ const { data } = await apiClient.request<User[]>({
 
 ### Single Configuration
 
-Pass a single `AxlyConfig` object. Internally it is registered under the config id `'default'`.
+Pass one config object. Its id is `'default'`, so requests never need a `configId`.
 
 ```typescript
-import { createAxlyClient } from 'axly';
-
-const apiClient = createAxlyClient({
+const client = createAxlyClient({
   baseURL: 'https://api.example.com',
-  token: 'your-jwt-token'
+  token: 'my-token'
 });
+
+await client.request({ method: 'GET', url: '/profile' });
 ```
 
 ### Multiple Configurations
 
-Pass an object whose values are `AxlyConfig`s. Each key becomes a `configId`, and TypeScript narrows `configId` to those keys.
+Pass a map of named configs. The keys become a typed union, so a misspelled `configId` is a compile error.
 
 ```typescript
-import { createAxlyClient } from 'axly';
-
 const client = createAxlyClient({
   default: {
     baseURL: 'https://api.example.com',
-    multiToken: true,
-    accessToken: localStorage.getItem('accessToken'),
-    refreshToken: localStorage.getItem('refreshToken'),
-    refreshEndpoint: '/auth/refresh'
+    token: 'main-token'
   },
-  publicAPI: {
+  analytics: {
+    baseURL: 'https://analytics.example.com',
+    authScheme: 'Token',
+    token: 'analytics-key'
+  },
+  publicApi: {
     baseURL: 'https://public.example.com'
   }
 });
 
 await client.request({ method: 'GET', url: '/me' }); // uses 'default'
-await client.request({ method: 'GET', url: '/news', configId: 'publicAPI' });
+await client.request({ configId: 'analytics', method: 'GET', url: '/stats' });
+await client.request({ configId: 'publicApi', method: 'GET', url: '/status' });
+
+// @ts-expect-error — 'payments' is not a configured id
+await client.request({ configId: 'payments', method: 'GET', url: '/x' });
 ```
 
-> ⚠️ When `configId` is omitted, Axly uses `'default'`. If your config map has **no** `default` key, you must pass `configId` on every call (including `setAccessToken`, `setRefreshToken`, `setDefaultHeader`, `clearDefaultHeader`), otherwise Axly throws `Error: Config default not found`.
+Each config gets its own Axios instance, token state, interceptors, idempotency store and server clock. Cache and dedupe keys include the config id, so configs never share cached responses.
 
-A client is detected as a single config when the object has a string `baseURL` property; otherwise it is treated as a config map.
+### Client Options
+
+The second argument tunes the client itself:
+
+```typescript
+const client = createAxlyClient(
+  {
+    main: { baseURL: 'https://api.example.com' },
+    files: { baseURL: 'https://files.example.com' }
+  },
+  {
+    defaultConfigId: 'main', // used when a request names no configId
+    cacheMaxEntries: 1000 // LRU limit for cached responses (default 500)
+  }
+);
+
+await client.request({ method: 'GET', url: '/me' }); // goes to 'main'
+```
+
+Without `defaultConfigId`, the default is `'default'` when such a key exists, otherwise the first key of the map.
 
 ### Request Lifecycle
 
-For every `client.request()` call, Axly:
+For every call to `request` / `requestData` / `upload` / `download`:
 
-1. Resolves the config (`configId`, default `'default'`).
-2. For `GET` with `cache` enabled: returns a fresh cached response, or a stale one while refreshing in the background.
-3. For `GET` with dedupe enabled: returns the in-flight promise for an identical request, if any.
-4. Creates an `AbortController` (if `cancelable`) and reports `loading` state through the optional `stateUpdater`.
-5. Builds the Axios config (headers, `Content-Type`, progress listeners, signal) and attaches the `Authorization` header from the current token.
-6. Executes the request with retry + back-off. On the first `401` in multi-token mode, refreshes the tokens and replays the request.
-7. On success: reports `success` state, shows the success toast, and stores the response in the cache.
-8. On failure: reports `error` state, shows the error toast, calls `errorHandler`, and throws a typed error.
+1. **Resolve config** — `configId` or the default config.
+2. **Cache** (GET + `cache`) — a fresh hit returns immediately; a stale hit returns immediately and refreshes in the background.
+3. **Dedupe** (GET + `dedupe`/`dedupeRequests`) — joins an identical request already in flight.
+4. **Build** — headers (dynamic headers → `customHeaders` → `Content-Type`), timeout, progress listeners, signals, `axlyMeta`.
+5. **Auth** — `Authorization` from `getAccessToken` or the stored token (unless the caller set one).
+6. **Idempotency** — attaches an `Idempotency-Key` to writes; coalesces identical in-flight writes.
+7. **Send** with retries — on a `401` with refresh configured, refresh once and replay.
+8. **Success** — state update, `response` event, success toast, cache write.
+9. **Failure** — Blob error bodies parsed, `errorHandler`, `onUnauthorized`, `error` event, error toast, throws `RequestError`.
 
 ---
 
@@ -290,87 +355,147 @@ For every `client.request()` call, Axly:
 ### createAxlyClient
 
 ```typescript
-createAxlyClient<ConfigMap>(config: AxlyConfig | ConfigMap): AxlyClient<keyof ConfigMap>
+createAxlyClient(config: AxlyConfig, options?: AxlyClientOptions): AxlyClient<'default'>
+createAxlyClient<CM extends Record<string, AxlyConfig>>(
+  configs: CM,
+  options?: AxlyClientOptions<keyof CM & string>
+): AxlyClient<keyof CM & string>
 ```
 
-Creates a client with one or more configurations.
+| `AxlyClientOptions` | Type     | Default                        | Description                               |
+| ------------------- | -------- | ------------------------------ | ----------------------------------------- |
+| `defaultConfigId`   | `C`      | `'default'`, else first config | Config used when a request names none     |
+| `cacheMaxEntries`   | `number` | `500`                          | Most cached responses kept (LRU eviction) |
 
-#### `AxlyConfig`
+### AxlyConfig
 
-| Option                 | Type                                                 | Default    | Description                                                                                   |
-| ---------------------- | ---------------------------------------------------- | ---------- | --------------------------------------------------------------------------------------------- |
-| `baseURL`              | `string`                                             | —          | Base URL for all requests of this config **(required)**                                       |
-| `token`                | `string \| null`                                     | —          | Auth token in single-token mode (`multiToken` off)                                            |
-| `multiToken`           | `boolean`                                            | `false`    | Enable access + refresh token mode                                                            |
-| `accessToken`          | `string \| null`                                     | —          | Initial access token (multi-token mode)                                                       |
-| `refreshToken`         | `string \| null`                                     | —          | Initial refresh token (multi-token mode)                                                      |
-| `refreshEndpoint`      | `string`                                             | —          | Endpoint called with `POST { refreshToken }` on a `401`. Required for automatic refresh       |
-| `refreshTimeout`       | `number`                                             | `10000`    | Timeout (ms) for the refresh request                                                          |
-| `authScheme`           | `string \| null`                                     | `'Bearer'` | Prefix in the `Authorization` header. `null` or `''` sends the token raw                      |
-| `tokenCallbacks`       | `TokenCallbacks`                                     | —          | Read/write tokens from your own storage (multi-token mode)                                    |
-| `onRefresh`            | `(tokens: RefreshTokens) => void`                    | —          | Called after a successful token refresh                                                       |
-| `onRefreshFail`        | `(err: Error) => void`                               | —          | Called when token refresh fails                                                               |
-| `requestInterceptors`  | `Array<(config) => config \| Promise<config>>`       | —          | Axios request interceptors for this config's instance                                         |
-| `responseInterceptors` | `Array<(response) => response \| Promise<response>>` | —          | Axios response interceptors for this config's instance                                        |
-| `errorHandler`         | `(err: AxiosError) => AxiosResponse \| Promise<...>` | —          | Called on Axios errors. Return a response to recover; throw to fall through to `RequestError` |
-| `toastHandler`         | `ToastHandler`                                       | —          | Toast function used by `successToast` / `errorToast` (browser-only)                           |
-| `dedupeRequests`       | `boolean`                                            | `false`    | Deduplicate identical concurrent `GET` requests for this config                               |
-| `shouldRetry`          | `(err: AxiosError, attempt: number) => boolean`      | —          | Retry predicate. Default retries network errors, 5xx, 408 and 429                             |
+| Option                     | Type                                                          | Default                               | Description                                                                   |
+| -------------------------- | ------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------------- |
+| `baseURL`                  | `string`                                                      | — (required)                          | Base URL for every request of this config                                     |
+| `token`                    | `string \| null`                                              | —                                     | Token for single-token mode                                                   |
+| `multiToken`               | `boolean`                                                     | `false`                               | Use `accessToken` + `refreshToken` instead of `token`                         |
+| `accessToken`              | `string \| null`                                              | —                                     | Access token (multi-token mode)                                               |
+| `refreshToken`             | `string \| null`                                              | —                                     | Refresh token (multi-token mode)                                              |
+| `refreshEndpoint`          | `string`                                                      | —                                     | Endpoint called with `POST { refreshToken }` on a `401` (multi-token mode)    |
+| `refreshTimeout`           | `number`                                                      | `10000`                               | Timeout of the refresh call in ms                                             |
+| `onRefresh`                | `(tokens: RefreshTokens) => void`                             | —                                     | Called after a successful refresh                                             |
+| `onRefreshFail`            | `(err: Error) => void`                                        | —                                     | Called when the refresh fails                                                 |
+| `tokenCallbacks`           | `TokenCallbacks`                                              | —                                     | Read/write tokens from your own store                                         |
+| `authScheme`               | `string \| null`                                              | `'Bearer'`                            | Prefix in `Authorization`; `null` or `''` sends the token raw                 |
+| `headers`                  | `Record<string, string> \| () => Record<string, HeaderValue>` | —                                     | Headers on every request; a function is read per request                      |
+| `withCredentials`          | `boolean`                                                     | —                                     | Send cookies cross-origin                                                     |
+| `timeout`                  | `number \| (ctx: TimeoutContext) => number \| undefined`      | 100 s (upload 120 s, download 15 min) | Default timeout or per-request policy                                         |
+| `axiosConfig`              | `Omit<CreateAxiosDefaults, 'baseURL'>`                        | —                                     | Extra Axios defaults (adapter, `paramsSerializer`, `xsrfCookieName`…)         |
+| `requestInterceptors`      | `Array<(config) => MaybePromise<config>>`                     | —                                     | Axios request interceptors                                                    |
+| `responseInterceptors`     | `Array<(response) => MaybePromise<response>>`                 | —                                     | Axios response interceptors                                                   |
+| `errorHandler`             | `(err: AxiosError) => MaybePromise<AxiosResponse>`            | —                                     | Recover from errors; a returned response resolves the request                 |
+| `onUnauthorized`           | `(err: AxiosError) => MaybePromise<void>`                     | —                                     | Called once for a final `401` on an authenticated request                     |
+| `shouldHandleUnauthorized` | `(err: AxiosError) => boolean`                                | —                                     | Filter which `401`s reach `onUnauthorized`                                    |
+| `ignoreStaleUnauthorized`  | `boolean`                                                     | `true`                                | Skip `onUnauthorized` for a `401` sent with a token that is no longer current |
+| `toastHandler`             | `ToastHandler`                                                | —                                     | Function that shows toasts (browser only)                                     |
+| `dedupeRequests`           | `boolean`                                                     | `false`                               | Dedupe identical in-flight GETs for this config                               |
+| `shouldRetry`              | `(error: AxiosError, attempt: number) => boolean`             | network, 5xx, 408, 429                | Which errors are retried                                                      |
+| `retryDelay`               | `number \| (attempt, error) => number`                        | exponential + jitter                  | Wait between retries                                                          |
+| `idempotency`              | `boolean \| IdempotencyOptions`                               | `false`                               | Automatic `Idempotency-Key` for writes                                        |
+| `parseErrorBlobs`          | `boolean`                                                     | `true`                                | Parse JSON/text error bodies of `responseType: 'blob'` requests               |
+| `trackServerTime`          | `boolean`                                                     | `false`                               | Learn the server clock offset from `Date` headers                             |
+| `unwrap`                   | `(body: unknown, response: AxiosResponse) => unknown`         | —                                     | What `requestData` resolves with                                              |
 
----
+`TokenCallbacks`:
+
+```typescript
+interface TokenCallbacks {
+  getAccessToken?: () =>
+    string | null | undefined | Promise<string | null | undefined>;
+  setAccessToken?: (token: string | null) => void;
+  getRefreshToken?: () => string | null | undefined;
+  setRefreshToken?: (token: string | null) => void;
+}
+```
+
+`IdempotencyOptions`:
+
+| Option            | Type                         | Default                              | Description                                               |
+| ----------------- | ---------------------------- | ------------------------------------ | --------------------------------------------------------- |
+| `header`          | `string`                     | `'Idempotency-Key'`                  | Header the key is sent in                                 |
+| `methods`         | `string[]`                   | `['POST', 'PUT', 'PATCH', 'DELETE']` | Methods that get a key                                    |
+| `coalesce`        | `boolean`                    | `true`                               | An identical write in flight is answered by the first one |
+| `storage`         | `IdempotencyStorage \| null` | `localStorage` in browsers           | Where unsettled keys survive a reload; `null` = memory    |
+| `storageKey`      | `string`                     | `'axly.idempotency.<configId>'`      | Storage entry name                                        |
+| `maxAge`          | `number`                     | 24 h                                 | How long a stored key stays reusable                      |
+| `maxStored`       | `number`                     | `50`                                 | Most keys kept in storage                                 |
+| `inProgressCodes` | `string[]`                   | `['IDEMPOTENT_REQUEST_IN_PROGRESS']` | `409` body codes meaning "first attempt still running"    |
+| `generateKey`     | `() => string`               | `crypto.randomUUID()` with fallback  | Key generator                                             |
 
 ### createAxlyNodeClient
 
+Same signature as `createAxlyClient`, with `toastHandler` removed from every config. Use it on servers, in scripts and in workers. (Toasts never fire outside a browser anyway.)
+
 ```typescript
-createAxlyNodeClient<ConfigMap>(config: AxlyConfig | ConfigMap): AxlyClient<keyof ConfigMap>
+import { createAxlyNodeClient } from 'axly/client';
+
+const client = createAxlyNodeClient({
+  baseURL: 'https://api.example.com',
+  token: process.env.API_TOKEN
+});
 ```
-
-Same as `createAxlyClient`, but removes `toastHandler` from every config. (Toasts are also disabled automatically whenever Axly is not running in a browser.)
-
----
 
 ### client.request
 
 ```typescript
 client.request<T = unknown, D = unknown>(
   options: RequestOptions<D, C>,
-  stateUpdater?: (update: Partial<StateData> | ((prev: StateData) => StateData)) => void
+  stateUpdater?: StateUpdater
 ): Promise<AxiosResponse<T>>
 ```
 
-`T` is the response body type, `D` the request body type. The optional `stateUpdater` receives loading/progress/abort-controller updates (this is what `useAxly` uses internally).
+`T` is the response body type, `D` the request body type. Resolves with the full Axios response; rejects with `RequestError`, `CancelledError` or `AuthError`.
 
-#### `RequestOptions`
+### RequestOptions
 
-| Option                        | Type                                          | Default                                 | Description                                                                        |
-| ----------------------------- | --------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------- |
-| `method`                      | `AxiosRequestConfig['method']`                | —                                       | HTTP method **(required)**                                                         |
-| `url`                         | `string`                                      | —                                       | Endpoint URL, relative to `baseURL` **(required)**                                 |
-| `data`                        | `D`                                           | —                                       | Request body                                                                       |
-| `params`                      | `Record<string, string \| number \| boolean>` | —                                       | Query parameters                                                                   |
-| `contentType`                 | `ContentType`                                 | `'application/json'`                    | `Content-Type` header. Not set when `data` is `FormData` (Axios adds the boundary) |
-| `customHeaders`               | `Record<string, string>`                      | —                                       | Extra headers for this request                                                     |
-| `responseType`                | `AxiosRequestConfig['responseType']`          | `'json'`                                | Axios response type (`'blob'`, `'arraybuffer'`, `'text'`, …)                       |
-| `baseURL`                     | `string`                                      | config `baseURL`                        | Override the base URL for this request                                             |
-| `timeout`                     | `number`                                      | `100000`                                | Request timeout (ms)                                                               |
-| `configId`                    | `C`                                           | `'default'`                             | Which config to use                                                                |
-| `retry`                       | `number`                                      | `0`                                     | Extra attempts after the first failure                                             |
-| `shouldRetry`                 | `ShouldRetry`                                 | config / built-in                       | Per-request retry predicate                                                        |
-| `cancelable`                  | `boolean`                                     | `false`                                 | Create an `AbortController` for this request                                       |
-| `onCancel`                    | `() => void`                                  | —                                       | Called when the request is aborted                                                 |
-| `dedupe`                      | `boolean`                                     | `false`                                 | Deduplicate this `GET` with identical in-flight requests                           |
-| `cache`                       | `boolean \| CacheOptions`                     | `false`                                 | Cache this `GET`. `true` = 5 min TTL; `{ ttl?, staleWhileRevalidate? }` in ms      |
-| `onUploadProgress`            | `(percent: number) => void`                   | —                                       | Upload progress (0–100)                                                            |
-| `onDownloadProgress`          | `(percent: number) => void`                   | —                                       | Download progress (0–100)                                                          |
-| `toastHandler`                | `ToastHandler`                                | config `toastHandler`                   | Per-request toast handler                                                          |
-| `successToast`                | `boolean`                                     | `false`                                 | Show a toast on success                                                            |
-| `errorToast`                  | `boolean`                                     | `false`                                 | Show a toast on error                                                              |
-| `customToastMessage`          | `string`                                      | `response.data.message`                 | Success toast text                                                                 |
-| `customToastMessageType`      | `CustomToastMessageType`                      | `'success'`                             | Type passed to the toast handler on success                                        |
-| `customErrorToastMessage`     | `string`                                      | error `message` / `'An error occurred'` | Error toast text                                                                   |
-| `customErrorToastMessageType` | `CustomToastMessageType`                      | `'error'`                               | Type passed to the toast handler on error                                          |
+| Option                        | Type                                                    | Default                                       | Description                                                     |
+| ----------------------------- | ------------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------- |
+| `method`                      | `'GET' \| 'POST' \| …`                                  | — (required)                                  | HTTP method                                                     |
+| `url`                         | `string`                                                | — (required)                                  | Path (relative to `baseURL`) or absolute URL                    |
+| `data`                        | `D`                                                     | —                                             | Request body                                                    |
+| `params`                      | `Record<string, unknown>`                               | —                                             | Query parameters                                                |
+| `configId`                    | `C`                                                     | default config                                | Which config to use                                             |
+| `baseURL`                     | `string`                                                | config `baseURL`                              | Override the base URL for this request                          |
+| `contentType`                 | `ContentType`                                           | `application/json` when there is a plain body | `Content-Type` header                                           |
+| `customHeaders`               | `Record<string, string>`                                | —                                             | Extra headers (win over config headers)                         |
+| `responseType`                | `'json' \| 'blob' \| 'text' \| …`                       | `'json'`                                      | Axios response type                                             |
+| `timeout`                     | `number`                                                | config policy                                 | Timeout in ms; always wins                                      |
+| `retry`                       | `number`                                                | `0`                                           | Number of retries                                               |
+| `retryDelay`                  | `number \| (attempt, error) => number`                  | config                                        | Backoff override                                                |
+| `shouldRetry`                 | `(error, attempt) => boolean`                           | config                                        | Retry predicate override                                        |
+| `cancelable`                  | `boolean`                                               | `false`                                       | Create an `AbortController` (exposed through state / `useAxly`) |
+| `onCancel`                    | `() => void`                                            | —                                             | Called when the request is cancelled                            |
+| `signal`                      | `AbortSignal`                                           | —                                             | External abort signal                                           |
+| `dedupe`                      | `boolean`                                               | `false`                                       | Dedupe this GET with identical in-flight GETs                   |
+| `cache`                       | `boolean \| CacheOptions`                               | `false`                                       | Cache this GET (`true` = 5 min TTL)                             |
+| `withCredentials`             | `boolean`                                               | config                                        | Send cookies for this request                                   |
+| `onUploadProgress`            | `(percent: number) => void`                             | —                                             | Upload progress 0–100                                           |
+| `onDownloadProgress`          | `(percent: number) => void`                             | —                                             | Download progress 0–100                                         |
+| `toastHandler`                | `ToastHandler`                                          | config                                        | Toast function for this request                                 |
+| `successToast`                | `boolean`                                               | `false`                                       | Toast on success                                                |
+| `errorToast`                  | `boolean`                                               | `false`                                       | Toast on error                                                  |
+| `customToastMessage`          | `string`                                                | body `message`                                | Success toast text                                              |
+| `customToastMessageType`      | `string`                                                | `'success'`                                   | Success toast type                                              |
+| `customErrorToastMessage`     | `string`                                                | server message                                | Error toast text                                                |
+| `customErrorToastMessageType` | `string`                                                | `'error'`                                     | Error toast type                                                |
+| `idempotencyKey`              | `string \| false`                                       | —                                             | Your own key, or `false` to skip automatic idempotency          |
+| `context`                     | `Record<string, unknown>`                               | —                                             | App data for interceptors / `errorHandler`; never sent          |
+| `axiosOptions`                | `Omit<AxiosRequestConfig, 'method' \| 'url' \| 'data'>` | —                                             | Raw Axios options (escape hatch)                                |
 
-#### `StateData` (passed to `stateUpdater`)
+`CacheOptions`:
+
+| Option                 | Type     | Default  | Description                                                      |
+| ---------------------- | -------- | -------- | ---------------------------------------------------------------- |
+| `ttl`                  | `number` | `300000` | Fresh period in ms                                               |
+| `staleWhileRevalidate` | `number` | `0`      | Extra period in which the stale entry is served while refreshing |
+| `key`                  | `string` | —        | Extra key segment (e.g. a version or `updatedAt`)                |
+
+`StateData` (what a `stateUpdater` receives):
 
 ```typescript
 type StateData = {
@@ -378,290 +503,435 @@ type StateData = {
   status: 'idle' | 'loading' | 'success' | 'error';
   uploadProgress: number; // 0–100
   downloadProgress: number; // 0–100
-  abortController?: AbortController | null;
+  abortController?: AbortController | null; // set when cancelable: true
 };
 ```
 
----
+A `stateUpdater` is called with partial objects or updater functions, like React's `setState`:
+
+```typescript
+let state: StateData = {
+  isLoading: false,
+  status: 'idle',
+  uploadProgress: 0,
+  downloadProgress: 0
+};
+
+const updater: StateUpdater = (update) => {
+  state =
+    typeof update === 'function' ? update(state) : { ...state, ...update };
+  render(state);
+};
+
+await client.request(
+  { method: 'GET', url: '/report', cancelable: true },
+  updater
+);
+```
+
+### client.requestData
+
+```typescript
+client.requestData<T = unknown, D = unknown>(
+  options: DataRequestOptions<D, C>,
+  stateUpdater?: StateUpdater
+): Promise<T>
+```
+
+Like `request`, but resolves with the body — passed through the config's `unwrap` when there is one. `DataRequestOptions` adds `unwrap?: Unwrap | false` (`false` returns the raw body). See [requestData & Response Unwrapping](#requestdata--response-unwrapping).
 
 ### client.upload
 
 ```typescript
-client.upload<T = unknown>(url: string, formData: FormData, opts?: UploadOptions<C>): Promise<AxiosResponse<T>>
+client.upload<T = unknown>(
+  url: string,
+  formData: FormData,
+  opts?: UploadOptions<C>
+): Promise<AxiosResponse<T>>
 ```
 
-A thin wrapper around `request()` that sends `POST url` with `formData` as the body. It inherits retry, toasts, cancellation, and progress tracking. `Content-Type` is not set explicitly — Axios sets `multipart/form-data; boundary=...` automatically.
+Sends `POST` with the `FormData` body (the runtime sets the multipart boundary). Default timeout is 120 s. Retries, toasts, idempotency and events work the same as `request`.
 
-#### `UploadOptions`
+| `UploadOptions`                                                                                                                                        | Type                     | Description                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------ | -------------------------- |
+| `headers`                                                                                                                                              | `Record<string, string>` | Extra headers              |
+| `timeout`                                                                                                                                              | `number`                 | Timeout in ms              |
+| `onUploadProgress`                                                                                                                                     | `(percent) => void`      | Upload progress            |
+| `onDownloadProgress`                                                                                                                                   | `(percent) => void`      | Response download progress |
+| `baseURL`                                                                                                                                              | `string`                 | Override base URL          |
+| `configId`                                                                                                                                             | `C`                      | Config to use              |
+| `cancelable`, `onCancel`, `signal`                                                                                                                     |                          | Cancellation               |
+| `retry`, `shouldRetry`                                                                                                                                 |                          | Retries                    |
+| `idempotencyKey`, `context`                                                                                                                            |                          | Same as `RequestOptions`   |
+| `toastHandler`, `successToast`, `errorToast`, `customToastMessage`, `customToastMessageType`, `customErrorToastMessage`, `customErrorToastMessageType` |                          | Toasts                     |
 
-| Option                        | Type                        | Default     | Description                        |
-| ----------------------------- | --------------------------- | ----------- | ---------------------------------- |
-| `headers`                     | `Record<string, string>`    | —           | Extra request headers              |
-| `timeout`                     | `number`                    | `120000`    | Request timeout (ms)               |
-| `onUploadProgress`            | `(percent: number) => void` | —           | Upload progress callback           |
-| `onDownloadProgress`          | `(percent: number) => void` | —           | Download progress callback         |
-| `baseURL`                     | `string`                    | —           | Override the base URL              |
-| `cancelable`                  | `boolean`                   | `false`     | Enable abort via `AbortController` |
-| `onCancel`                    | `() => void`                | —           | Called when the upload is aborted  |
-| `configId`                    | `C`                         | `'default'` | Which config to use                |
-| `retry`                       | `number`                    | `0`         | Retry attempts                     |
-| `shouldRetry`                 | `ShouldRetry`               | —           | Custom retry predicate             |
-| `toastHandler`                | `ToastHandler`              | —           | Override the toast handler         |
-| `successToast`                | `boolean`                   | `false`     | Show success toast                 |
-| `errorToast`                  | `boolean`                   | `false`     | Show error toast                   |
-| `customToastMessage`          | `string`                    | —           | Success toast text                 |
-| `customToastMessageType`      | `CustomToastMessageType`    | `'success'` | Success toast type                 |
-| `customErrorToastMessage`     | `string`                    | —           | Error toast text                   |
-| `customErrorToastMessageType` | `CustomToastMessageType`    | `'error'`   | Error toast type                   |
+### client.download
 
----
+```typescript
+client.download<D = unknown>(
+  options: DownloadOptions<D, C>,
+  stateUpdater?: StateUpdater
+): Promise<DownloadResult>
+```
+
+Fetches a file as a `Blob` (`responseType: 'blob'`, method defaults to `GET`, default timeout 15 min). It throws a `RequestError` for an empty file, and for a file whose type does not match `expectedType` (code `'ERR_UNEXPECTED_FILE_TYPE'`, message taken from the body when the server sent a JSON error with status 200).
+
+`DownloadOptions` = `RequestOptions` without `responseType`, with an optional `method`, plus:
+
+| Option             | Type                 | Default                                          | Description                          |
+| ------------------ | -------------------- | ------------------------------------------------ | ------------------------------------ |
+| `fileName`         | `string`             | `Content-Disposition` name                       | Saved file name                      |
+| `save`             | `boolean`            | `true` when a file name is known                 | Save the file in the browser         |
+| `expectedType`     | `string \| string[]` | —                                                | Allowed MIME types (substring match) |
+| `wrongTypeMessage` | `string`             | `'The server returned an unexpected file type.'` | Error message when the type is wrong |
+
+```typescript
+interface DownloadResult {
+  blob: Blob;
+  fileName: string | null;
+  response: AxiosResponse<Blob>;
+}
+```
 
 ### Token & Header Methods
 
-```typescript
-client.setAccessToken(token: string | null, configId?: C): void
-client.setRefreshToken(token: string | null, configId?: C): void
-client.setDefaultHeader(name: string, value: string | number | boolean, configId?: C): void
-client.clearDefaultHeader(name: string, configId?: C): void
-```
-
-- **`setAccessToken`** — Stores the token (`token` in single-token mode; `tokenCallbacks.setAccessToken` or `accessToken` in multi-token mode) **and** updates the instance's default `Authorization` header. Pass `null` to log out.
-- **`setRefreshToken`** — Stores the refresh token via `tokenCallbacks.setRefreshToken` or the in-memory `refreshToken`.
-- **`setDefaultHeader` / `clearDefaultHeader`** — Add or remove a header sent with every request of that config.
+| Method                                     | Description                                                                                                          |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `setAccessToken(token, configId?)`         | Store the token (`tokenCallbacks.setAccessToken`, `accessToken` or `token`) and update the header; `null` removes it |
+| `setRefreshToken(token, configId?)`        | Store the refresh token                                                                                              |
+| `setDefaultHeader(name, value, configId?)` | Add a header to every request of the config                                                                          |
+| `clearDefaultHeader(name, configId?)`      | Remove a default header                                                                                              |
 
 ```typescript
-client.setAccessToken('new-token');
-client.setAccessToken(null); // remove Authorization header
-client.setDefaultHeader('Accept-Language', 'en-US');
-client.clearDefaultHeader('Accept-Language');
-client.setDefaultHeader('X-Tenant', 'acme', 'publicAPI');
-```
+// After login
+client.setAccessToken(loginResponse.accessToken);
+client.setRefreshToken(loginResponse.refreshToken);
 
----
+// After logout
+client.setAccessToken(null);
+client.setRefreshToken(null);
+
+// Default headers
+client.setDefaultHeader('X-Tenant-Id', 'acme');
+client.setDefaultHeader('X-Debug', true, 'analytics');
+client.clearDefaultHeader('X-Tenant-Id');
+```
 
 ### client.invalidate
 
 ```typescript
-client.invalidate(options?: { configId?: C; url?: string | RegExp; predicate?: (key: string) => boolean }): void
+client.invalidate(options?: {
+  configId?: C;
+  url?: string | RegExp;
+  predicate?: (key: string) => boolean;
+}): void
 ```
 
-Clears cached responses **and** forgets matching in-flight dedupe entries (the requests themselves keep running; later calls simply start a new request).
+Drops cached responses and forgets in-flight dedupe entries. With no options, everything is cleared. With several options, an entry must match all of them. Responses that were in flight across an `invalidate()` are returned to their callers but not cached.
 
 ```typescript
-client.invalidate(); // everything, all configs
-client.invalidate({ configId: 'publicAPI' }); // one config
-client.invalidate({ url: '/users' }); // '/users', '/users/42', '/users?…' …
-client.invalidate({ url: /\/users\/\d+/ }); // regex tested against the cache key
-client.invalidate({ predicate: (key) => key.includes('"page":1') });
-client.invalidate({ configId: 'default', url: '/users' }); // fields combine with AND
+client.invalidate(); // everything
+client.invalidate({ configId: 'analytics' }); // one config
+client.invalidate({ url: '/users' }); // one URL
+client.invalidate({ url: /^GET:default:\/users/ }); // regex over the cache key
+client.invalidate({ predicate: (key) => key.includes('/reports') });
+client.invalidate({ configId: 'default', url: '/users' }); // both must match
 ```
 
-Cache keys have the shape:
+Cache keys look like `GET:<configId>:<url>:<sorted params JSON>:<sorted headers JSON>[:<extra>]`.
 
-```text
-METHOD:configId:url:{sorted params JSON}:{sorted customHeaders JSON}
-e.g.  GET:default:/users:{"limit":20,"page":1}:{}
+### client.on (Events)
+
+```typescript
+const off = client.on('error', (event) => {
+  console.error(event.method, event.url, event.status);
+});
+off(); // unsubscribe
 ```
 
-A string `url` matches keys whose URL **starts with** that string. A `RegExp` and `predicate` receive the full key.
+| Event          | Payload                                                                                         |
+| -------------- | ----------------------------------------------------------------------------------------------- |
+| `request`      | `{ configId, method, url, config }`                                                             |
+| `response`     | `{ configId, method, url, config, status, durationMs, response }`                               |
+| `error`        | `{ configId, method, url, config, status, durationMs, error, isNetworkError, pageTerminating }` |
+| `retry`        | `{ configId, method, url, config, attempt, delayMs, error }`                                    |
+| `refresh`      | `{ accessToken, refreshToken }`                                                                 |
+| `refreshFail`  | `Error`                                                                                         |
+| `unauthorized` | `AxiosError`                                                                                    |
+| `invalidate`   | —                                                                                               |
+| `destroy`      | —                                                                                               |
 
----
+Event payloads are only built when someone listens.
 
 ### Other Client Methods
 
-```typescript
-client.cancelRequest(controller?: AbortController | null): void // aborts the given controller
-client.on(event: string, handler: (...args: unknown[]) => void): () => void // returns an unsubscribe fn
-client.destroy(): void
-```
-
-- **`on`** — Subscribes to client events. Currently the client emits **`'destroy'`**.
-- **`destroy`** — Clears the cache (and its sweep timer), dedupe map, pending refresh state and all configs, emits `'destroy'`, then removes all listeners. The client cannot be used after this.
-
----
+| Method                           | Description                                                                                    |
+| -------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `cancelRequest(controller?)`     | Abort the given `AbortController`                                                              |
+| `serverNow(configId?)`           | Server time in epoch ms (needs `trackServerTime`; device time otherwise)                       |
+| `getServerTimeOffset(configId?)` | `server − device` clock offset in ms (`0` until a sample is taken)                             |
+| `getInstance(configId?)`         | The underlying Axios instance                                                                  |
+| `destroy()`                      | Clear cache, dedupe, refresh state and idempotency state; emit `destroy`; remove all listeners |
 
 ### useAxly
 
 ```typescript
-const {
-  request,
-  cancelRequest,
-  isLoading,
-  status,
-  uploadProgress,
-  downloadProgress,
-  abortController
-} = useAxly(client);
+useAxly<C extends string = 'default'>(client: AxlyClient<C>): UseAxlyResult<C>
 ```
 
-General-purpose hook for imperative requests with loading and progress state. `request` has the same signature as `client.request` (without the `stateUpdater` argument) and is stable across renders.
+Binds a client to a component and exposes request state:
 
-| Return value       | Type                                           | Description                                                             |
-| ------------------ | ---------------------------------------------- | ----------------------------------------------------------------------- |
-| `request`          | `<T, D>(options) => Promise<AxiosResponse<T>>` | Make a request and track its state                                      |
-| `cancelRequest`    | `() => void`                                   | Abort the current request (only if it was sent with `cancelable: true`) |
-| `isLoading`        | `boolean`                                      | `true` while a request is in flight                                     |
-| `status`           | `RequestStatus`                                | `'idle' \| 'loading' \| 'success' \| 'error'`                           |
-| `uploadProgress`   | `number`                                       | 0–100                                                                   |
-| `downloadProgress` | `number`                                       | 0–100                                                                   |
-| `abortController`  | `AbortController \| null \| undefined`         | Controller of the current cancelable request                            |
+| Field              | Type                                          | Description                              |
+| ------------------ | --------------------------------------------- | ---------------------------------------- |
+| `request`          | `(options) => Promise<AxiosResponse<T>>`      | `client.request` with state tracking     |
+| `requestData`      | `(options) => Promise<T>`                     | `client.requestData` with state tracking |
+| `download`         | `(options) => Promise<DownloadResult>`        | `client.download` with state tracking    |
+| `cancelRequest`    | `() => void`                                  | Abort the current `cancelable` request   |
+| `isLoading`        | `boolean`                                     | A request is running                     |
+| `status`           | `'idle' \| 'loading' \| 'success' \| 'error'` | Status of the last request               |
+| `uploadProgress`   | `number`                                      | 0–100                                    |
+| `downloadProgress` | `number`                                      | 0–100                                    |
+| `abortController`  | `AbortController \| null`                     | Controller of the current request        |
 
-State updates after unmount are ignored. Responses served from the cache, or by joining a deduplicated in-flight request, return immediately without changing the hook state.
+State is tracked by access: the component re-renders only for the fields it reads, and progress listeners are attached only when it reads `uploadProgress` / `downloadProgress`. `const { request } = useAxly(client)` never re-renders its host. State updates after unmount are ignored.
 
----
+```tsx
+import { useAxly } from 'axly';
+
+function SaveButton({ payload }: { payload: Settings }) {
+  const { request, isLoading } = useAxly(apiClient);
+
+  return (
+    <button
+      disabled={isLoading}
+      onClick={() =>
+        request({
+          method: 'PUT',
+          url: '/settings',
+          data: payload,
+          successToast: true
+        })
+      }>
+      {isLoading ? 'Saving…' : 'Save'}
+    </button>
+  );
+}
+```
 
 ### useAxlyQuery
 
 ```typescript
-const { data, error, status, isLoading, isFetching, refetch } = useAxlyQuery<
-  T,
-  D,
-  C
->({
-  client,
-  request: { method: 'GET', url: '/users' },
-  enabled: true,
-  refetchOnMount: true,
-  refetchInterval: 30_000,
-  onSuccess: (response) => {},
-  onError: (error) => {}
-});
+useAxlyQuery<T = unknown, D = unknown, C extends string = 'default'>(
+  options: AxlyQueryOptions<T, D, C>
+): AxlyQueryResult<T>
 ```
 
-Declarative data fetching. Fetches on mount, can poll on an interval, and exposes `refetch`.
+| Option            | Type                                   | Default      | Description                                                       |
+| ----------------- | -------------------------------------- | ------------ | ----------------------------------------------------------------- |
+| `client`          | `AxlyClient<C>`                        | — (required) | The client                                                        |
+| `request`         | `RequestOptions<D, C>`                 | — (required) | The request to run                                                |
+| `enabled`         | `boolean`                              | `true`       | Fetch only while `true`                                           |
+| `refetchOnMount`  | `boolean`                              | `true`       | Fetch on mount; `false` waits for a request change or `refetch()` |
+| `refetchInterval` | `number \| false`                      | `false`      | Poll every N ms                                                   |
+| `onSuccess`       | `(response: AxiosResponse<T>) => void` | —            | Called after each successful fetch                                |
+| `onError`         | `(error: Error) => void`               | —            | Called after each failed fetch                                    |
 
-#### useAxlyQuery Options
+| Returns      | Type                       | Description                                    |
+| ------------ | -------------------------- | ---------------------------------------------- |
+| `data`       | `AxiosResponse<T> \| null` | Last successful response (body is `data.data`) |
+| `error`      | `Error \| null`            | Last error                                     |
+| `status`     | `RequestStatus`            | `idle`, `loading`, `success`, `error`          |
+| `isLoading`  | `boolean`                  | `status === 'loading'`                         |
+| `isFetching` | `boolean`                  | A fetch is running                             |
+| `refetch`    | `() => Promise<void>`      | Fetch again                                    |
 
-| Option            | Type                              | Default | Description                                                         |
-| ----------------- | --------------------------------- | ------- | ------------------------------------------------------------------- |
-| `client`          | `AxlyClient<C>`                   | —       | Axly client **(required)**                                          |
-| `request`         | `RequestOptions<D, C>`            | —       | Request to run **(required)**                                       |
-| `enabled`         | `boolean`                         | `true`  | When `false`, no automatic fetch or polling (`refetch` still works) |
-| `refetchOnMount`  | `boolean`                         | `true`  | Fetch when the component mounts / when `enabled` becomes `true`     |
-| `refetchInterval` | `number \| false`                 | `false` | Poll every _n_ ms                                                   |
-| `onSuccess`       | `(res: AxiosResponse<T>) => void` | —       | Called after each successful fetch                                  |
-| `onError`         | `(err: Error) => void`            | —       | Called after each failed fetch                                      |
+Behavior:
 
-#### useAxlyQuery Returns
+- A change of `configId`, `method`, `baseURL`, `url`, `params` or `data` refetches automatically (compared by value, so inline objects are fine).
+- A newer fetch aborts the previous one; late responses from older fetches are dropped.
+- Unmounting aborts the running fetch.
+- A `signal` in `request` is honoured as well.
 
-| Property     | Type                       | Description                                                |
-| ------------ | -------------------------- | ---------------------------------------------------------- |
-| `data`       | `AxiosResponse<T> \| null` | Last successful response (kept while refetching)           |
-| `error`      | `Error \| null`            | Last error (cleared on the next success)                   |
-| `status`     | `RequestStatus`            | `'idle' \| 'loading' \| 'success' \| 'error'`              |
-| `isLoading`  | `boolean`                  | `true` while any fetch is running (`status === 'loading'`) |
-| `isFetching` | `boolean`                  | `true` while any fetch is running                          |
-| `refetch`    | `() => Promise<void>`      | Run the request again; never throws (errors go to `error`) |
-
-Notes:
-
-- The latest `request`, `onSuccess`, and `onError` values are always used, but **changing `request` does not trigger a fetch by itself**. Call `refetch()` when your inputs change, or remount the component with a React `key`:
-
-  ```tsx
-  const query = useAxlyQuery({
-    client,
-    request: { method: 'GET', url: `/users/${id}` }
+```tsx
+function Orders({ status }: { status: string }) {
+  const { data, isFetching } = useAxlyQuery<Order[]>({
+    client: apiClient,
+    request: {
+      method: 'GET',
+      url: '/orders',
+      params: { status }, // changing `status` refetches
+      cache: { ttl: 30_000 }
+    },
+    refetchInterval: 60_000
   });
-  useEffect(() => {
-    void query.refetch();
-  }, [id]);
-  // or: <UserDetails key={id} id={id} />
-  ```
 
-- If fetches overlap (e.g. polling + manual refetch), only the newest result is applied.
-- Combine with `cache` / `dedupe` in `request` to share data across components.
-
----
+  return <OrderTable rows={data?.data ?? []} loading={isFetching} />;
+}
+```
 
 ### useAxlyMutation
 
 ```typescript
-const { mutate, mutateAsync, isPending, data, error, status, reset } =
-  useAxlyMutation<T, D, C>({
-    client,
-    onSuccess: (response) => {},
-    onError: (error) => {},
-    onSettled: (response, error) => {}
-  });
+useAxlyMutation<T = unknown, D = unknown, C extends string = 'default'>(
+  options: AxlyMutationOptions<T, C>
+): AxlyMutationResult<T, D, C>
 ```
 
-For writes (`POST`, `PUT`, `PATCH`, `DELETE`). Request options are passed when you call `mutate` / `mutateAsync`.
+| Option      | Type                                                                 | Description                 |
+| ----------- | -------------------------------------------------------------------- | --------------------------- |
+| `client`    | `AxlyClient<C>`                                                      | The client (required)       |
+| `onSuccess` | `(response: AxiosResponse<T>) => void`                               | After a successful mutation |
+| `onError`   | `(error: Error) => void`                                             | After a failed mutation     |
+| `onSettled` | `(response: AxiosResponse<T> \| null, error: Error \| null) => void` | After either                |
 
-#### useAxlyMutation Options
-
-| Option      | Type                                                          | Description                   |
-| ----------- | ------------------------------------------------------------- | ----------------------------- |
-| `client`    | `AxlyClient<C>`                                               | Axly client **(required)**    |
-| `onSuccess` | `(res: AxiosResponse<T>) => void`                             | Called on success             |
-| `onError`   | `(err: Error) => void`                                        | Called on error               |
-| `onSettled` | `(res: AxiosResponse<T> \| null, err: Error \| null) => void` | Called after success or error |
-
-#### useAxlyMutation Returns
-
-| Property      | Type                                                           | Description                                   |
-| ------------- | -------------------------------------------------------------- | --------------------------------------------- |
-| `mutate`      | `(options: RequestOptions<D, C>) => void`                      | Fire-and-forget; errors are stored in `error` |
-| `mutateAsync` | `(options: RequestOptions<D, C>) => Promise<AxiosResponse<T>>` | Returns the response; rethrows errors         |
-| `isPending`   | `boolean`                                                      | `true` while the mutation is running          |
-| `data`        | `AxiosResponse<T> \| null`                                     | Last successful response                      |
-| `error`       | `Error \| null`                                                | Last error                                    |
-| `status`      | `RequestStatus`                                                | `'idle' \| 'loading' \| 'success' \| 'error'` |
-| `reset`       | `() => void`                                                   | Reset `data`, `error`, and `status` to idle   |
+| Returns       | Type                                                           | Description                                    |
+| ------------- | -------------------------------------------------------------- | ---------------------------------------------- |
+| `mutate`      | `(options: RequestOptions<D, C>) => void`                      | Fire and forget (errors go to state/callbacks) |
+| `mutateAsync` | `(options: RequestOptions<D, C>) => Promise<AxiosResponse<T>>` | Await the result; rejects on error             |
+| `isPending`   | `boolean`                                                      | A mutation is running                          |
+| `data`        | `AxiosResponse<T> \| null`                                     | Last response                                  |
+| `error`       | `Error \| null`                                                | Last error                                     |
+| `status`      | `RequestStatus`                                                | Mutation status                                |
+| `reset`       | `() => void`                                                   | Back to `idle`, clear data and error           |
 
 ```tsx
-const { mutateAsync } = useAxlyMutation<User, CreateUserPayload>({ client });
+function DeleteUser({ id }: { id: number }) {
+  const { mutateAsync, isPending, reset } = useAxlyMutation({
+    client: apiClient,
+    onSettled: () => apiClient.invalidate({ url: '/users' })
+  });
 
-const handleSubmit = async (values: CreateUserPayload) => {
-  try {
-    const { data: user } = await mutateAsync({
-      method: 'POST',
-      url: '/users',
-      data: values
-    });
-    navigate(`/users/${user.id}`);
-  } catch {
-    // error is also available as `error`
-  }
-};
+  const onDelete = async () => {
+    try {
+      await mutateAsync({ method: 'DELETE', url: `/users/${id}` });
+      reset();
+    } catch (err) {
+      alert(getErrorMessage(err));
+    }
+  };
+
+  return (
+    <button disabled={isPending} onClick={onDelete}>
+      Delete
+    </button>
+  );
+}
 ```
 
----
+### useIdempotencyKey
+
+```typescript
+useIdempotencyKey(options?: UseIdempotencyKeyOptions): IdempotencyKeyHandle
+```
+
+Owns one form's idempotency key. See [Form-Owned Keys with useIdempotencyKey](#form-owned-keys-with-useidempotencykey).
+
+| Option            | Type                         | Default        | Description                                       |
+| ----------------- | ---------------------------- | -------------- | ------------------------------------------------- |
+| `persistKey`      | `string \| null`             | `null`         | Identity under which the key survives a reload    |
+| `storage`         | `IdempotencyStorage \| null` | `localStorage` | Where a persisted key is kept                     |
+| `storagePrefix`   | `string`                     | `'axly.idem.'` | Prefix of the storage entry                       |
+| `maxAge`          | `number`                     | 24 h           | How long a persisted key stays reusable           |
+| `inProgressCodes` | `readonly string[]`          | default codes  | `409` codes meaning "first attempt still running" |
+
+| Returns              | Description                                                                                             |
+| -------------------- | ------------------------------------------------------------------------------------------------------- |
+| `take(fingerprint?)` | The key for the next attempt; stable until settled (and, with a fingerprint, only for the same content) |
+| `settle(error?)`     | Report the outcome: success or a definite refusal mints a new key next time; no answer keeps it         |
+| `reset()`            | Drop the key (form reset or abandoned)                                                                  |
 
 ### Error Classes
 
-| Class            | Thrown when                                                                                                           |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `RequestError`   | The request failed (after retries) and `errorHandler` did not recover it                                              |
-| `AuthError`      | Automatic token refresh failed (missing refresh token, refresh call failed, no `accessToken` in the refresh response) |
-| `CancelledError` | The request was aborted, including during a retry back-off delay                                                      |
+| Class            | When                                                         | Fields                                                                        |
+| ---------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| `RequestError`   | Any failed request (HTTP error, network, timeout, bad file)  | `message`, `status`, `data`, `response`, `code`, `original`, `isNetworkError` |
+| `CancelledError` | The request was aborted (`cancelable`, `signal`, retry wait) | `message: 'Request cancelled'`                                                |
+| `AuthError`      | Token refresh failed or was impossible                       | `message`                                                                     |
 
 ```typescript
-class RequestError extends Error {
-  name: 'RequestError';
-  original?: unknown; // the original AxiosError / Error
-  response?: AxiosResponse | null; // the error response, if the server answered
-  code?: string | number | null; // Axios error code, e.g. 'ERR_BAD_RESPONSE', 'ECONNABORTED'
+import { AuthError, CancelledError, RequestError } from 'axly';
+
+try {
+  await client.request({ method: 'GET', url: '/secure' });
+} catch (err) {
+  if (err instanceof CancelledError) return;
+  if (err instanceof AuthError) return redirectToLogin();
+  if (err instanceof RequestError) {
+    console.log(err.status); // 404, 500… or null
+    console.log(err.data); // response body
+    console.log(err.code); // 'ERR_NETWORK', 'ECONNABORTED', …
+    console.log(err.isNetworkError); // true when no response arrived
+    console.log(err.original); // the original AxiosError
+  }
 }
-class AuthError extends Error {} // name: 'AuthError'
-class CancelledError extends Error {} // name: 'CancelledError', message: 'Request cancelled'
 ```
-
-> Use `err.response?.status` for the HTTP status code — `err.code` is the Axios error code.
-
----
 
 ### Utilities
 
-These helpers are exported from `axly`:
+All exported from `axly` and `axly/client`.
 
-| Export                                               | Description                                                                     |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `delay(ms, signal?)`                                 | Promise that resolves after `ms`; rejects early if `signal` aborts              |
-| `exponentialBackoffWithJitter(attempt, base?, cap?)` | `min(cap, base * 2^attempt) + random(0..base)` ms (`base = 500`, `cap = 30000`) |
-| `isObject(value)`                                    | Type guard for non-null objects                                                 |
-| `hasMessageInResponse(data)`                         | Type guard for `{ message: string }`                                            |
-| `isBrowser`                                          | `true` when `window` and `window.document` exist                                |
-| `sanitizeToastMessage(message)`                      | Strips HTML tags and trims the string                                           |
+#### Errors & messages
+
+| Export                                             | Description                                              |
+| -------------------------------------------------- | -------------------------------------------------------- |
+| `getErrorMessage(error, fallback?, options?)`      | The best human-readable line for a toast                 |
+| `getErrorMessageAsync(error, fallback?, options?)` | Same, reading Blob error bodies first                    |
+| `getFieldErrors(error, options?)`                  | Per-field validation messages keyed by form field name   |
+| `extractServerMessage(data)`                       | Message from common error envelopes                      |
+| `getErrorStatus(error)`                            | HTTP status or `undefined`                               |
+| `getErrorData(error)`                              | Error response body                                      |
+| `getServerErrorCode(error)`                        | `code` or `error.code` from the body                     |
+| `isNetworkError(error)`                            | No response arrived (and not cancelled)                  |
+| `isTimeoutError(error)`                            | Code `ECONNABORTED` / `ETIMEDOUT`                        |
+| `isCancelledError(error)`                          | The request was cancelled                                |
+| `readBlobData(data)`                               | Blob → JSON / text                                       |
+| `DEFAULT_STATUS_MESSAGES`                          | Messages for 400, 401, 403, 404, 408, 409, 413, 422, 429 |
+| `SERVER_ERROR_MESSAGE`, `NETWORK_ERROR_MESSAGE`    | Default 5xx / network messages                           |
+
+#### Idempotency
+
+| Export                                                                                                         | Description                                                                         |
+| -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `idempotentRequest(key, retry = 5)`                                                                            | Options to spread into one retry-safe write                                         |
+| `createIdempotencyKey()`                                                                                       | A new UUID key                                                                      |
+| `fingerprintBody(data)`                                                                                        | Stable hash of a body, files included                                               |
+| `serializeBody(data)`, `hashString(input)`                                                                     | Building blocks of `fingerprintBody`                                                |
+| `isIndeterminateError(error, codes?)`                                                                          | Nobody knows whether the write landed (no response, 408, 429, 5xx, in-progress 409) |
+| `isDefiniteRefusal(error, codes?)`                                                                             | The server refused (4xx); a new key is needed                                       |
+| `isRequestInProgress(error, codes?)`                                                                           | `409` "first attempt still running"                                                 |
+| `isIdempotencyKeyReused(error, codes?)`                                                                        | `409` "key reused with different content"                                           |
+| `isReplayedResponse(response, header?)`                                                                        | The response is a stored replay (`Idempotent-Replay: true`)                         |
+| `DEFAULT_IDEMPOTENCY_HEADER`, `DEFAULT_REPLAY_HEADER`, `DEFAULT_IN_PROGRESS_CODES`, `DEFAULT_KEY_REUSED_CODES` | Defaults                                                                            |
+
+#### Files
+
+| Export                                           | Description                                              |
+| ------------------------------------------------ | -------------------------------------------------------- |
+| `saveBlobAsFile(blob, fileName)`                 | Save a Blob as a file in the browser                     |
+| `showBlobInWindow(window, blob, revokeAfterMs?)` | Show a Blob in a window you opened before the fetch      |
+| `parseContentDispositionFileName(header)`        | File name from `Content-Disposition` (incl. `filename*`) |
+
+#### Timing, retries & batches
+
+| Export                                               | Description                              |
+| ---------------------------------------------------- | ---------------------------------------- |
+| `createTimeoutPolicy({ read, write, transfer })`     | Timeout policy by request kind           |
+| `runInChunks(options)`                               | Send a large list in sequential chunks   |
+| `isTransientError(error)`                            | Default retry predicate of `runInChunks` |
+| `delay(ms, signal?)`                                 | Abortable sleep                          |
+| `exponentialBackoffWithJitter(attempt, base?, cap?)` | The default retry delay                  |
+| `parseRetryAfter(value, now?)`                       | `Retry-After` header → ms                |
+
+#### Environment & misc
+
+| Export                                      | Description                                            |
+| ------------------------------------------- | ------------------------------------------------------ |
+| `isBrowser`                                 | `true` in a browser                                    |
+| `markPageTerminating()`                     | Declare a scripted navigation is about to happen       |
+| `isPageTerminating()`                       | The page is being unloaded                             |
+| `installPageLifecycle()`                    | Arm teardown detection (clients do this automatically) |
+| `isObject(v)`, `hasMessageInResponse(data)` | Type guards                                            |
+| `sanitizeToastMessage(message)`             | Strip HTML tags and trim                               |
 
 ---
 
@@ -670,58 +940,175 @@ These helpers are exported from `axly`:
 ### Basic Requests
 
 ```typescript
+interface Post {
+  id: number;
+  title: string;
+  body: string;
+}
+
 // GET
-const { data: users } = await client.request<User[]>({
+const { data: posts } = await client.request<Post[]>({
   method: 'GET',
-  url: '/users'
+  url: '/posts'
 });
 
-// GET with query params → /users?page=1&limit=20
+// POST — `D` types the body
+const created = await client.request<Post, Omit<Post, 'id'>>({
+  method: 'POST',
+  url: '/posts',
+  data: { title: 'Hello', body: 'World' }
+});
+
+// PUT
+await client.request<Post>({
+  method: 'PUT',
+  url: `/posts/${created.data.id}`,
+  data: { ...created.data, title: 'Hello again' }
+});
+
+// PATCH
+await client.request({
+  method: 'PATCH',
+  url: '/posts/1',
+  data: { title: 'Patched' }
+});
+
+// DELETE
+await client.request({ method: 'DELETE', url: '/posts/1' });
+
+// Absolute URL / other base URL for one call
+await client.request({ method: 'GET', url: 'https://status.example.com/ping' });
 await client.request({
   method: 'GET',
-  url: '/users',
-  params: { page: 1, limit: 20 }
-});
-
-// POST (JSON by default)
-await client.request<User, CreateUserPayload>({
-  method: 'POST',
-  url: '/users',
-  data: { name: 'Jane', email: 'jane@example.com' }
-});
-
-// Form-encoded body
-await client.request({
-  method: 'POST',
-  url: '/login',
-  data: new URLSearchParams({ user: 'jane', pass: 'secret' }),
-  contentType: 'application/x-www-form-urlencoded'
-});
-
-// Binary download
-const { data: blob } = await client.request<Blob>({
-  method: 'GET',
-  url: '/report.pdf',
-  responseType: 'blob'
+  url: '/health',
+  baseURL: 'https://internal.example.com'
 });
 ```
 
-### Authentication & Automatic Token Refresh
+### Query Params, Headers & Content Types
 
-**Single-token mode** — the token is sent as `Authorization: Bearer <token>`:
+```typescript
+// Query params
+await client.request({
+  method: 'GET',
+  url: '/search',
+  params: { q: 'axly', page: 2, tags: ['http', 'react'] }
+});
+
+// Extra headers for one request
+await client.request({
+  method: 'GET',
+  url: '/reports',
+  customHeaders: { 'Accept-Language': 'gu-IN', 'X-Request-Source': 'dashboard' }
+});
+
+// Form-urlencoded body
+await client.request({
+  method: 'POST',
+  url: '/oauth/token',
+  data: new URLSearchParams({ grant_type: 'client_credentials' })
+  // Content-Type is set by the runtime for URLSearchParams
+});
+
+// Explicit content type
+await client.request({
+  method: 'POST',
+  url: '/notes',
+  data: 'Plain text note',
+  contentType: 'text/plain'
+});
+
+// Text / binary responses
+const { data: html } = await client.request<string>({
+  method: 'GET',
+  url: '/page',
+  responseType: 'text'
+});
+const { data: bytes } = await client.request<ArrayBuffer>({
+  method: 'GET',
+  url: '/image.png',
+  responseType: 'arraybuffer'
+});
+```
+
+A plain body gets `Content-Type: application/json` by default. `FormData`, `URLSearchParams`, `Blob` and `ArrayBuffer` bodies keep the type their runtime sets, and a bare `multipart/form-data` (without boundary) on a `FormData` body is removed so the boundary is never lost.
+
+### requestData & Response Unwrapping
+
+Most APIs wrap the payload: `{ success, message, data }`. Set `unwrap` once on the config and `requestData` resolves straight to the payload:
+
+```typescript
+interface Envelope<T> {
+  success: boolean;
+  message: string;
+  data: T;
+}
+
+const client = createAxlyClient({
+  baseURL: 'https://api.example.com',
+  unwrap: (body) => (body as Envelope<unknown>).data
+});
+
+const user = await client.requestData<User>({ method: 'GET', url: '/me' });
+//    ^? User
+
+// Per-request override
+const raw = await client.requestData<Envelope<User>>({
+  method: 'GET',
+  url: '/me',
+  unwrap: false
+});
+const count = await client.requestData<number>({
+  method: 'GET',
+  url: '/users/count',
+  unwrap: (body) => (body as { total: number }).total
+});
+
+// The response is still available to unwrap
+const withHeader = await client.requestData<{ items: Item[]; total: number }>({
+  method: 'GET',
+  url: '/items',
+  unwrap: (body, response) => ({
+    items: body as Item[],
+    total: Number(response.headers['x-total-count'])
+  })
+});
+```
+
+`request` is never affected by `unwrap`.
+
+### Authentication (Single Token)
 
 ```typescript
 const client = createAxlyClient({
   baseURL: 'https://api.example.com',
-  token: localStorage.getItem('token')
+  token: localStorage.getItem('token') // sent as `Authorization: Bearer <token>`
 });
 
-// after login / logout
-client.setAccessToken(newToken);
+// Login
+const { data } = await client.request<{ token: string }>({
+  method: 'POST',
+  url: '/auth/login',
+  data: { email, password }
+});
+localStorage.setItem('token', data.token);
+client.setAccessToken(data.token);
+
+// Logout
+localStorage.removeItem('token');
 client.setAccessToken(null);
+
+// A request with its own Authorization header is left alone
+await client.request({
+  method: 'GET',
+  url: '/impersonate',
+  customHeaders: { Authorization: `Bearer ${otherToken}` }
+});
 ```
 
-**Multi-token mode** — access + refresh tokens with automatic refresh:
+### Access + Refresh Tokens
+
+With `multiToken: true` and a `refreshEndpoint`, a `401` triggers a refresh and the request is replayed once with the new token. Concurrent `401`s share a single refresh call.
 
 ```typescript
 const client = createAxlyClient({
@@ -736,26 +1123,29 @@ const client = createAxlyClient({
     localStorage.setItem('refreshToken', refreshToken);
   },
   onRefreshFail: () => {
+    localStorage.clear();
     window.location.href = '/login';
   }
 });
 ```
 
-When a request returns **`401`** and both `multiToken` and `refreshEndpoint` are set, Axly:
+The refresh call is:
 
-1. Sends `POST {refreshEndpoint}` with body `{ refreshToken }` (through the same Axios instance, so your interceptors run).
-2. Expects a response body of `{ accessToken: string; refreshToken?: string }`. If `refreshToken` is missing, the old one is kept.
-3. Stores the new tokens (via `tokenCallbacks` or in memory), updates the default `Authorization` header, and calls `onRefresh`.
-4. Replays the original request with the new token. The retry budget starts over after a successful refresh.
+```http
+POST /auth/refresh
+Content-Type: application/json
 
-Concurrent `401`s share a **single** refresh call. Refresh is attempted at most once per request, so a second `401` after refreshing is treated as a normal error. If refresh fails, `onRefreshFail` is called and the request rejects with `AuthError`.
+{ "refreshToken": "<current refresh token>" }
+```
+
+and must answer `{ "accessToken": "...", "refreshToken": "..." }` (`refreshToken` is optional — the old one is kept when missing). When the refresh fails, `onRefreshFail` runs, the `refreshFail` event fires and the request rejects with `AuthError`.
 
 ### Token Callbacks
 
-Use `tokenCallbacks` to keep tokens in your own store (localStorage, cookies, Redux, Zustand, …). In multi-token mode, `getAccessToken` is read on **every** request, so the header is always current.
+Keep tokens in one place (a store, cookies, secure storage) and let Axly read/write them:
 
 ```typescript
-import { useAuthStore } from './store';
+import { useAuthStore } from './authStore';
 
 const client = createAxlyClient({
   baseURL: 'https://api.example.com',
@@ -763,836 +1153,1342 @@ const client = createAxlyClient({
   refreshEndpoint: '/auth/refresh',
   tokenCallbacks: {
     getAccessToken: () => useAuthStore.getState().accessToken,
-    setAccessToken: (t) => useAuthStore.getState().setAccessToken(t),
+    setAccessToken: (t) => useAuthStore.setState({ accessToken: t }),
     getRefreshToken: () => useAuthStore.getState().refreshToken,
-    setRefreshToken: (t) => useAuthStore.getState().setRefreshToken(t)
+    setRefreshToken: (t) => useAuthStore.setState({ refreshToken: t })
   }
 });
 ```
 
+`getAccessToken` is read on **every** request (in both modes), so the header always carries the current token. It may be async:
+
 ```typescript
-interface TokenCallbacks {
-  getAccessToken?: () => string | null | undefined;
-  setAccessToken?: (token: string | null) => void;
-  getRefreshToken?: () => string | null | undefined;
-  setRefreshToken?: (token: string | null) => void;
-}
+const client = createAxlyClient({
+  baseURL: 'https://api.example.com',
+  tokenCallbacks: {
+    getAccessToken: async () => {
+      const session = await getSession(); // e.g. Firebase / Auth.js / Supabase
+      return session?.accessToken ?? null;
+    }
+  }
+});
 ```
 
-> `tokenCallbacks` are used in multi-token mode. In single-token mode the `token` option (updated by `setAccessToken`) is used.
+When the getter returns `null`/`undefined`, the stored `token` / `accessToken` is used.
 
 ### Custom Auth Scheme
 
 ```typescript
-// Authorization: Bearer abc123 (default)
-createAxlyClient({ baseURL: 'https://api.example.com', token: 'abc123' });
+// Authorization: Token abc123
+createAxlyClient({ baseURL, token: 'abc123', authScheme: 'Token' });
 
-// Authorization: token abc123
-createAxlyClient({
-  baseURL: 'https://api.github.com',
-  token: 'abc123',
-  authScheme: 'token'
-});
+// Authorization: abc123   (raw)
+createAxlyClient({ baseURL, token: 'abc123', authScheme: null });
 
-// Authorization: abc123
-createAxlyClient({
+// API key in another header — no Authorization at all
+createAxlyClient({ baseURL, headers: { 'X-API-Key': process.env.API_KEY! } });
+```
+
+### Handling 401s (onUnauthorized)
+
+`onUnauthorized` runs once for a final `401` on a request that **carried an `Authorization` header** — a login form's wrong password does not trigger it. It is awaited before the request rejects, and concurrent `401`s share one call.
+
+```typescript
+const client = createAxlyClient({
   baseURL: 'https://api.example.com',
-  token: 'abc123',
-  authScheme: null
+  tokenCallbacks: { getAccessToken: () => auth.token },
+  onUnauthorized: async () => {
+    await auth.signOut();
+    router.navigate('/login?expired=1');
+  },
+  // Some endpoints return 401 without meaning "session expired"
+  shouldHandleUnauthorized: (err) =>
+    !err.config?.url?.startsWith('/integrations/')
 });
 ```
 
-`authScheme` applies to the initial header, `setAccessToken`, and headers written after an automatic refresh.
+- With `ignoreStaleUnauthorized` (default `true`), a `401` for a token that is **no longer current** (the user signed out, or signed in again while the request was in flight) is ignored.
+- With refresh configured, `onUnauthorized` fires only when the request still gets `401` after a successful refresh; a failed refresh goes to `onRefreshFail` instead.
+- The `unauthorized` event fires right before `onUnauthorized`.
+
+### Dynamic Headers
+
+Static headers are set once; a function is read on every request (`null`/`undefined` values are skipped):
+
+```typescript
+const client = createAxlyClient({
+  baseURL: 'https://api.example.com',
+  headers: () => ({
+    'X-Tenant-Id': tenantStore.currentTenantId,
+    'X-Timezone': Intl.DateTimeFormat().resolvedOptions().timeZone,
+    'X-App-Version': import.meta.env.VITE_APP_VERSION,
+    'X-Impersonate': adminStore.impersonatedUserId // skipped when null
+  })
+});
+```
+
+Precedence: dynamic `headers` → `setDefaultHeader` defaults → per-request `customHeaders` (wins).
+
+### Cookies & withCredentials
+
+```typescript
+// Cookie-based session for the whole config
+const client = createAxlyClient({
+  baseURL: 'https://api.example.com',
+  withCredentials: true,
+  axiosConfig: {
+    xsrfCookieName: 'csrftoken',
+    xsrfHeaderName: 'X-CSRFToken'
+  }
+});
+
+// Only for one request
+await client.request({
+  method: 'GET',
+  url: '/session',
+  withCredentials: true
+});
+```
+
+### Timeouts & Timeout Policies
+
+Defaults: **100 s** for requests, **120 s** for `upload`, **15 min** for `download`. A numeric config `timeout` applies to regular requests only, so it never cuts off a large transfer. A per-request `timeout` always wins.
+
+```typescript
+// One number for regular requests
+createAxlyClient({ baseURL, timeout: 30_000 });
+
+// By request kind
+import { createTimeoutPolicy } from 'axly';
+
+createAxlyClient({
+  baseURL,
+  timeout: createTimeoutPolicy({
+    read: 20_000, // GET / HEAD / OPTIONS
+    write: 60_000, // POST / PUT / PATCH / DELETE
+    transfer: 10 * 60_000 // blob/arraybuffer/stream responses, FormData/Blob uploads
+  })
+});
+
+// Fully custom — return undefined to fall back to the default
+createAxlyClient({
+  baseURL,
+  timeout: ({ url, method }) =>
+    url.startsWith('/reports') ? 5 * 60_000
+    : method === 'GET' ? 15_000
+    : undefined
+});
+
+// Per request
+await client.request({ method: 'GET', url: '/slow', timeout: 120_000 });
+```
+
+`TimeoutContext` = `{ configId, method, url, responseType, data }`.
 
 ### Retry Logic
 
-`retry` is the number of **extra** attempts (default `0`). Between attempts Axly waits `exponentialBackoffWithJitter(attempt)`:
-
-| Retry # | Delay             |
-| ------- | ----------------- |
-| 1       | 500 – 1000 ms     |
-| 2       | 1000 – 1500 ms    |
-| 3       | 2000 – 2500 ms    |
-| …       | capped at ~30.5 s |
+Retries are off by default (`retry: 0`). By default, only network errors, timeouts, `5xx`, `408` and `429` are retried, with exponential backoff and jitter (`500ms · 2^attempt` + up to 500 ms, capped at 30 s). A `Retry-After` header on `429`/`503` is honoured (up to 60 s).
 
 ```typescript
-await client.request({ method: 'GET', url: '/unstable', retry: 3 });
-```
+// Retry up to 3 times
+await client.request({ method: 'GET', url: '/flaky', retry: 3 });
 
-By default only transient failures are retried:
+// Fixed delay
+await client.request({
+  method: 'GET',
+  url: '/flaky',
+  retry: 3,
+  retryDelay: 1000
+});
 
-- network / timeout errors (`ERR_NETWORK`, `ECONNABORTED`, `ETIMEDOUT`, or no response at all)
-- HTTP `5xx`, `408`, and `429`
-
-Override with `shouldRetry(error, attempt)` — `attempt` starts at `0`. **Precedence:** request `shouldRetry` › config `shouldRetry` › built-in default.
-
-```typescript
-// Per request: only retry 503
+// Custom delay
 await client.request({
   method: 'GET',
   url: '/flaky',
   retry: 5,
-  shouldRetry: (err) => err.response?.status === 503
+  retryDelay: (attempt) => 250 * (attempt + 1)
 });
 
-// Per config: retry everything except 4xx
-const client = createAxlyClient({
-  baseURL: 'https://api.example.com',
-  shouldRetry: (err) => {
-    const status = err.response?.status;
-    return !(status != null && status >= 400 && status < 500);
-  }
+// Custom predicate
+await client.request({
+  method: 'GET',
+  url: '/flaky',
+  retry: 3,
+  shouldRetry: (error, attempt) => error.response?.status === 503 && attempt < 2
+});
+
+// Config-wide defaults
+createAxlyClient({
+  baseURL,
+  shouldRetry: (error) => !error.response || error.response.status >= 500,
+  retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 10_000)
 });
 ```
 
-Cancelling the request during a back-off delay stops immediately with `CancelledError`.
+A pending retry wait is cancelled by `signal` / `cancelRequest`, and each retry fires the `retry` event. Only retry writes that are idempotent — see [Automatic Idempotency](#automatic-idempotency); keyed writes get a safe retry predicate automatically.
 
 ### Request Deduplication
 
-Identical concurrent `GET` requests (same config, method, URL, params, and custom headers) share one network call. Only `GET` requests are deduplicated.
+Identical concurrent `GET`s (same config, URL, params and headers) share one network call:
 
 ```typescript
-// For every GET of a config
-const client = createAxlyClient({
-  baseURL: 'https://api.example.com',
-  dedupeRequests: true
-});
-
-// Or per request
+// Per request
 const [a, b] = await Promise.all([
   client.request({ method: 'GET', url: '/me', dedupe: true }),
   client.request({ method: 'GET', url: '/me', dedupe: true })
-]); // one network request, same response
+]); // one HTTP call
+
+// For a whole config
+createAxlyClient({ baseURL, dedupeRequests: true });
 ```
 
 ### Response Caching
 
-Only `GET` responses are cached. The cache lives in memory, per client.
+Only `GET` responses are cached, in memory, per client.
 
 ```typescript
-// Default TTL: 5 minutes
-await client.request({ method: 'GET', url: '/settings', cache: true });
+// 5 minutes (default TTL)
+await client.request({ method: 'GET', url: '/countries', cache: true });
 
 // Custom TTL
 await client.request({
   method: 'GET',
-  url: '/settings',
-  cache: { ttl: 30_000 }
-});
-
-// Cache + dedupe
-await client.request({
-  method: 'GET',
-  url: '/settings',
-  cache: { ttl: 60_000 },
-  dedupe: true
+  url: '/config',
+  cache: { ttl: 60_000 }
 });
 ```
 
 #### Stale-While-Revalidate
 
+For `ttl` the cached response is fresh. For the next `staleWhileRevalidate` ms it is still returned immediately, while one background request refreshes it (background errors are ignored).
+
 ```typescript
-// Fresh for 60 s, then served stale for up to 5 more minutes while refreshing
 await client.request({
   method: 'GET',
-  url: '/settings',
-  cache: { ttl: 60_000, staleWhileRevalidate: 300_000 }
+  url: '/dashboard/stats',
+  cache: { ttl: 30_000, staleWhileRevalidate: 5 * 60_000 }
 });
 ```
 
-| Entry age                      | Result                                                         |
-| ------------------------------ | -------------------------------------------------------------- |
-| `< ttl`                        | Cached response returned (fresh)                               |
-| `< ttl + staleWhileRevalidate` | Cached response returned **and** one background refresh starts |
-| older / no entry               | Normal network request                                         |
+#### Custom cache key
 
-Background refreshes run at most once per cache key at a time, never show toasts, and swallow errors. Expired entries are swept every 60 s; the sweep timer only runs while the cache has entries and is `unref()`'d, so it never keeps a Node process alive.
+Add a segment so a new version misses the old entry:
+
+```typescript
+await client.request({
+  method: 'GET',
+  url: `/orders/${order.id}`,
+  cache: { ttl: 10 * 60_000, key: order.updatedAt }
+});
+```
 
 #### Invalidate after writes
 
 ```typescript
-await client.request({
-  method: 'PATCH',
-  url: '/users/42',
-  data: { name: 'Jane' }
-});
-client.invalidate({ url: '/users' }); // drops '/users' and '/users/42' entries
+await client.request({ method: 'POST', url: '/users', data: newUser });
+client.invalidate({ url: '/users' });
 ```
 
-See [`client.invalidate`](#clientinvalidate) for all matchers.
+The cache keeps at most `cacheMaxEntries` responses (least recently used are dropped), and its sweep timer never keeps a Node process alive.
 
 ### Progress Tracking
 
-Progress callbacks fire only when the rounded percentage changes, so large transfers do not flood React with re-renders.
-
-```tsx
-const { request, downloadProgress } = useAxly(client);
-
-const download = () =>
-  request<Blob>({
-    method: 'GET',
-    url: '/large-file',
-    responseType: 'blob',
-    onDownloadProgress: (percent) => console.log(`${percent}%`)
-  });
-
-return <progress value={downloadProgress} max={100} />;
+```typescript
+// Callbacks
+await client.request({
+  method: 'POST',
+  url: '/import',
+  data: bigPayload,
+  onUploadProgress: (p) => console.log(`Upload ${p}%`),
+  onDownloadProgress: (p) => console.log(`Download ${p}%`)
+});
 ```
 
-> Progress requires the server to send a `Content-Length` header; without it no progress events are reported.
+```tsx
+// React state
+function Uploader() {
+  const { request, uploadProgress, isLoading } = useAxly(apiClient);
+
+  const onFile = (file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    void request({ method: 'POST', url: '/files', data: form });
+  };
+
+  return (
+    <>
+      <input
+        type='file'
+        onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])}
+      />
+      {isLoading && <progress value={uploadProgress} max={100} />}
+    </>
+  );
+}
+```
+
+Progress is reported in whole percents and only when it changes. It needs the server to send a size (`Content-Length`) for downloads.
 
 ### File Upload
 
+```typescript
+const form = new FormData();
+form.append('avatar', file);
+form.append('userId', '42');
+
+const { data } = await client.upload<{ url: string }>('/upload/avatar', form, {
+  onUploadProgress: (p) => setProgress(p),
+  headers: { 'X-Folder': 'avatars' },
+  timeout: 5 * 60_000,
+  successToast: true,
+  customToastMessage: 'Avatar updated',
+  errorToast: true
+});
+
+// Multiple files
+const files = new FormData();
+for (const f of fileList) files.append('files', f);
+await client.upload('/upload/batch', files);
+```
+
+`client.upload` does not report to a `useAxly` state. For progress state in React, call `request` from `useAxly` with a `FormData` body (see [Progress Tracking](#progress-tracking)).
+
+### File Download
+
+```typescript
+// Browser: fetch and save (name from Content-Disposition)
+await client.download({
+  url: '/reports/monthly',
+  params: { month: '2026-11' }
+});
+
+// Explicit name, type check, progress
+const { blob, fileName } = await client.download({
+  url: `/invoices/${id}/pdf`,
+  fileName: `invoice-${id}.pdf`,
+  expectedType: 'application/pdf',
+  wrongTypeMessage: 'The invoice could not be generated.',
+  onDownloadProgress: (p) => setProgress(p)
+});
+
+// POST that returns a file
+await client.download({
+  method: 'POST',
+  url: '/exports',
+  data: { format: 'xlsx', filters },
+  expectedType: [
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/octet-stream'
+  ]
+});
+
+// Just get the Blob, don't save
+const { blob: image } = await client.download({
+  url: '/avatar.png',
+  save: false
+});
+const objectUrl = URL.createObjectURL(image);
+```
+
 ```tsx
-const { request, uploadProgress } = useAxly(client);
+// With React state
+function ExportButton() {
+  const { download, isLoading, downloadProgress } = useAxly(apiClient);
 
-const handleUpload = async (file: File) => {
-  const form = new FormData();
-  form.append('file', file);
+  return (
+    <button
+      disabled={isLoading}
+      onClick={() =>
+        download({
+          url: '/export.csv',
+          fileName: 'export.csv',
+          errorToast: true
+        })
+      }>
+      {isLoading ? `Downloading ${downloadProgress}%` : 'Export CSV'}
+    </button>
+  );
+}
+```
 
-  // Via client.upload
-  const res = await client.upload<{ url: string }>('/upload', form, {
-    onUploadProgress: (percent) => setProgress(percent),
-    successToast: true,
-    customToastMessage: 'File uploaded'
-  });
-  console.log(res.data.url);
+Error bodies of blob requests are parsed back to JSON/text (`parseErrorBlobs`, default `true`), so `getErrorMessage(err)` and error toasts show the server's message.
 
-  // Or via useAxly to get `uploadProgress` as state
-  await request({ method: 'POST', url: '/upload', data: form });
-};
+### Opening a File in a New Tab
+
+A window opened after an `await` is blocked as a pop-up — open it first, then fill it:
+
+```typescript
+import { showBlobInWindow } from 'axly';
+
+async function openInvoice(id: string) {
+  const win = window.open('', '_blank');
+  if (!win) return;
+  try {
+    const { blob } = await client.download({
+      url: `/invoices/${id}/pdf`,
+      save: false,
+      expectedType: 'application/pdf'
+    });
+    showBlobInWindow(win, blob); // URL revoked after 60 s
+  } catch (err) {
+    win.close();
+    toast.error(getErrorMessage(err));
+  }
+}
 ```
 
 ### Request Cancellation
 
-**In React** — send with `cancelable: true` and call `cancelRequest`:
-
 ```tsx
-const { request, cancelRequest, isLoading } = useAxly(client);
+// useAxly
+function Search() {
+  const { request, cancelRequest, isLoading } = useAxly(apiClient);
 
-const search = async (q: string) => {
-  try {
-    await request({
+  const run = () =>
+    request({
       method: 'GET',
-      url: '/search',
-      params: { q },
+      url: '/search/heavy',
       cancelable: true,
-      onCancel: () => console.log('Search cancelled')
+      onCancel: () => console.log('cancelled')
+    }).catch((err) => {
+      if (!isCancelledError(err)) throw err;
     });
-  } catch (err) {
-    if (err instanceof CancelledError) return; // expected
-    throw err;
-  }
-};
 
-<button onClick={cancelRequest} disabled={!isLoading}>
-  Cancel
-</button>;
+  return (
+    <>
+      <button onClick={run}>Search</button>
+      {isLoading && <button onClick={cancelRequest}>Cancel</button>}
+    </>
+  );
+}
 ```
 
-**Without React** — capture the controller through the `stateUpdater` argument:
-
 ```typescript
+// Without React: keep the controller from the state updater
 let controller: AbortController | null = null;
 
 const promise = client.request(
-  { method: 'GET', url: '/slow', cancelable: true },
+  { method: 'GET', url: '/long-task', cancelable: true },
   (update) => {
-    if (typeof update !== 'function' && update.abortController) {
-      controller = update.abortController;
+    if (typeof update !== 'function' && 'abortController' in update) {
+      controller = update.abortController ?? null;
     }
   }
 );
 
-client.cancelRequest(controller); // promise rejects with CancelledError
+client.cancelRequest(controller); // rejects `promise` with CancelledError
+```
+
+A cancelled request rejects with `CancelledError`, calls `onCancel`, and does not fire toasts.
+
+### External Abort Signals (TanStack Query)
+
+Pass any `AbortSignal` — it also works together with `cancelable`:
+
+```typescript
+const controller = new AbortController();
+setTimeout(() => controller.abort(), 5000);
+await client.request({
+  method: 'GET',
+  url: '/slow',
+  signal: controller.signal
+});
+
+// TanStack Query
+import { useQuery } from '@tanstack/react-query';
+
+const { data } = useQuery({
+  queryKey: ['users', page],
+  queryFn: ({ signal }) =>
+    apiClient.requestData<User[]>({
+      method: 'GET',
+      url: '/users',
+      params: { page },
+      signal
+    })
+});
 ```
 
 ### Toast Notifications
 
-Toasts are shown only in the browser, and only when a `toastHandler` is set (on the config or the request) and `successToast` / `errorToast` is `true`.
+Plug in any toast library. Toasts are off by default and only fire in a browser.
 
 ```typescript
-import { toast } from 'sonner';
+import { toast } from 'react-hot-toast';
+import type { ToastHandler } from 'axly';
 
-const client = createAxlyClient({
-  baseURL: 'https://api.example.com',
-  toastHandler: (message, type) => {
-    if (type === 'error') toast.error(message);
-    else if (type === 'warning') toast.warning(message);
-    else toast.success(message);
-  }
-});
+const toastHandler: ToastHandler = (message, type) => {
+  if (type === 'success') toast.success(message);
+  else if (type === 'error') toast.error(message);
+  else toast(message);
+};
 
+const client = createAxlyClient({ baseURL, toastHandler });
+```
+
+```typescript
+// Success toast — uses `message` from the response body
 await client.request({
   method: 'POST',
-  url: '/users',
-  data: { name: 'Jane' },
+  url: '/items',
+  data,
+  successToast: true
+});
+
+// Custom texts and types
+await client.request({
+  method: 'DELETE',
+  url: '/items/1',
   successToast: true,
+  customToastMessage: 'Item deleted',
+  customToastMessageType: 'info',
   errorToast: true,
-  customToastMessage: 'User created!',
-  customErrorToastMessage: 'Could not create user'
+  customErrorToastMessage: 'Could not delete the item',
+  customErrorToastMessageType: 'warning'
+});
+
+// Different handler for one request
+await client.request({
+  method: 'POST',
+  url: '/publish',
+  successToast: true,
+  toastHandler: (msg) => showBanner(msg)
 });
 ```
 
-Message resolution:
-
-- **Success:** `customToastMessage` → `response.data.message` (if it is a string). If neither exists, no toast is shown.
-- **Error:** `customErrorToastMessage` → `error.response.data.message` → `'An error occurred'`.
-
-All messages are passed through `sanitizeToastMessage` (HTML tags stripped, trimmed). Error toasts are not shown for cancelled requests or `AuthError`.
-
-```typescript
-type ToastHandler = (
-  message: string,
-  type?: CustomToastMessageType,
-  options?: ToastOptions
-) => void;
-type CustomToastMessageType =
-  'success' | 'error' | 'warning' | 'info' | 'custom' | string;
-```
+- The success message is `customToastMessage`, else `response.data.message`; without either, no toast.
+- The error message is `customErrorToastMessage`, else the server message (`extractServerMessage`), else `'An error occurred'`.
+- HTML tags are stripped from messages.
 
 ### Error Handling
 
+Every failure rejects with an Axly error class:
+
 ```typescript
-import { AuthError, CancelledError, RequestError } from 'axly';
+import { RequestError, CancelledError, AuthError, getErrorMessage } from 'axly';
 
 try {
-  await client.request({ method: 'GET', url: '/protected', retry: 2 });
-} catch (err) {
-  if (err instanceof CancelledError) {
-    // aborted by the user
-  } else if (err instanceof AuthError) {
-    // refresh failed — redirect to login
-  } else if (err instanceof RequestError) {
-    console.log(err.response?.status, err.response?.data, err.code);
-  }
-}
-```
-
-#### Global `errorHandler`
-
-`errorHandler` runs for every Axios error (after the error toast). Return a response to make the request **succeed** with that value; throw to let Axly reject with `RequestError`.
-
-```typescript
-const client = createAxlyClient({
-  baseURL: 'https://api.example.com',
-  errorHandler: async (err) => {
-    if (err.response?.status === 404 && err.config?.method === 'get') {
-      return { ...err.response, data: null }; // treat 404 as "no data"
-    }
-    throw err;
-  }
-});
-```
-
-### Interceptors
-
-Interceptors are registered on each config's own Axios instance.
-
-```typescript
-const client = createAxlyClient({
-  baseURL: 'https://api.example.com',
-  requestInterceptors: [
-    (config) => {
-      config.headers.set('X-Request-ID', crypto.randomUUID());
-      return config;
-    }
-  ],
-  responseInterceptors: [
-    (response) => {
-      console.log(response.config.url, response.headers['x-response-time']);
-      return response;
-    }
-  ]
-});
-```
-
-### Node.js Usage
-
-```typescript
-// No React needed
-import { createAxlyNodeClient, RequestError } from 'axly/client';
-
-const client = createAxlyNodeClient({
-  baseURL: 'https://api.example.com',
-  token: process.env.API_TOKEN
-});
-
-try {
-  const { data } = await client.request<User[]>({
+  const { data } = await client.request<Order>({
     method: 'GET',
-    url: '/users',
-    retry: 3
+    url: '/orders/1'
   });
 } catch (err) {
-  // `axly/client` exports the error classes and all helpers too
-  if (err instanceof RequestError) console.error(err.status);
+  if (err instanceof CancelledError) return;
+  if (err instanceof AuthError) {
+    redirectToLogin();
+    return;
+  }
+  if (err instanceof RequestError) {
+    if (err.status === 404) return showNotFound();
+    if (err.isNetworkError) return showOffline();
+  }
+  toast.error(getErrorMessage(err));
 }
 ```
 
-If React is installed in the project, you can also import everything from `axly`.
-
----
-
-## 🧩 Advanced Features (v3.1)
-
-Everything below is opt-in and backward compatible, with one exception: `authScheme` left `undefined` now sends `Bearer <token>`, as the docs always said.
-
-### Typed Multi-Config Clients
-
-Pass a map of configs. Its keys become the typed `configId`s, so you don't need an `as Record<string, AxlyConfig>` cast. When a request names no `configId`, axly uses `clientOptions.defaultConfigId`, then `'default'`, then the first config.
-
-```typescript
-const client = createAxlyClient(
-  {
-    mainBackend: { baseURL: '/api' },
-    fastsend: { baseURL: 'https://fs.example.com' }
-  },
-  { defaultConfigId: 'mainBackend', cacheMaxEntries: 500 }
-);
-
-await client.request({ method: 'GET', url: '/users' }); // → mainBackend
-await client.request({ method: 'GET', url: '/x', configId: 'fastsend' });
-// client.request({ ..., configId: 'typo' })  ← compile error
-```
-
-### Dynamic Auth, Headers & Timeouts
-
-```typescript
-createAxlyClient({
-  baseURL: '/api',
-  withCredentials: true,
-  // Read on EVERY request (sync or async), so it can depend on the current route/user.
-  tokenCallbacks: { getAccessToken: () => resolveTokenForCurrentRoute() },
-  // Static object, or a function read per request (null/undefined values are skipped).
-  headers: () => ({ 'X-Store-Scope': scopeTokens().join(',') || null }),
-  // A number, or a policy per request. An explicit per-request `timeout` always wins.
-  timeout: ({ method, responseType }) =>
-    method === 'GET' && responseType !== 'blob' ? 45_000 : undefined,
-  retryDelay: (attempt) => 500 * 2 ** attempt, // a `Retry-After` header is always honoured
-  axiosConfig: { xsrfCookieName: 'csrf' } // any other axios instance default
-});
-```
-
-Uploads (120 s) and downloads (15 min) keep their own defaults. A numeric `timeout` is meant for ordinary calls, so it does not apply to them. A timeout function does.
-
-Per request, you can also pass `withCredentials`, `signal`, `retryDelay`, `idempotencyKey`, and `axiosOptions` (raw axios options, merged last).
-
-Every request carries `config.axlyMeta = { configId, startedAt, attempt, idempotencyKey? }`. Interceptors and `errorHandler` can read the timing without stamping it themselves.
-
-### Automatic Idempotency
-
-A slow network turns one save into several in two ways: the user taps again while the first request is still in flight, or retries after a "failure" whose response was simply lost. Turn on `idempotency` and every write is protected:
-
-```typescript
-createAxlyClient({
-  baseURL: '/api',
-  idempotency: true
-  // or { header, methods, coalesce, storage, storageKey, maxAge, maxStored, inProgressCodes, generateKey }
-});
-```
-
-- POST/PUT/PATCH/DELETE get an `Idempotency-Key`, derived from method + URL + params + body (FormData files by name/size/type).
-- An identical write that is still in flight is not sent again. The second caller gets the first one's response.
-- After success or a definite refusal (4xx), the next identical write gets a fresh key. If the outcome is unknown (no response, 408, 429, 5xx, or a 409 with code `IDEMPOTENT_REQUEST_IN_PROGRESS`), axly keeps the key. It's persisted to `localStorage`, so the user's retry, even after a reload, is replayed by the server instead of writing twice.
-- A keyed write retries on exactly those unknown outcomes.
-- A caller-owned key is never replaced: `idempotencyKey: key`, or the header in `customHeaders`. Use `idempotencyKey: false` to opt one request out.
-
-Form-owned keys (one key per record across taps):
-
-```tsx
-import {
-  useIdempotencyKey,
-  idempotentRequest,
-  fingerprintBody,
-  isReplayedResponse
-} from 'axly';
-
-const idem = useIdempotencyKey({ persistKey: 'sales-order:new' });
-try {
-  const res = await request({
-    method: 'POST',
-    url: '/orders',
-    data: body,
-    ...idempotentRequest(idem.take(fingerprintBody(body)))
-  });
-  idem.settle();
-  if (isReplayedResponse(res))
-    toast('This order was already saved by an earlier attempt.');
-} catch (err) {
-  idem.settle(err); // keeps the key only when nobody knows whether it landed
-}
-```
-
-Also exported: `createIdempotencyKey`, `isIndeterminateError`, `isDefiniteRefusal`.
-
-To tell the user why a keyed save was stopped:
+Status-based helpers work on both `RequestError` and raw `AxiosError`:
 
 ```typescript
 import {
-  isRequestInProgress,
-  isIdempotencyKeyReused,
-  isReplayedResponse
-} from 'axly';
-
-if (isRequestInProgress(err))
-  toast.warning('Still saving — check the list before saving again.');
-else if (isIdempotencyKeyReused(err))
-  toast.warning('Your previous save may have gone through — check the list.');
-// on success:
-if (isReplayedResponse(res))
-  toast.info('Already saved by an earlier attempt — nothing new was created.');
-```
-
-Both take an optional list of server codes (defaults `['IDEMPOTENT_REQUEST_IN_PROGRESS']` and `['IDEMPOTENCY_KEY_REUSED']`).
-
-### Handling 401s
-
-```typescript
-createAxlyClient({
-  baseURL: '/api',
-  // Only a 401 on a request that CARRIED an Authorization header (a wrong password on the login form does not).
-  // Awaited before the request rejects; concurrent 401s share a single call.
-  onUnauthorized: async (err) => {
-    if ((await checkSession()) === 'invalid') {
-      markPageTerminating();
-      logout();
-      location.href = '/login';
-    }
-  },
-  shouldHandleUnauthorized: (err) => !err.config?.url?.includes('/auth/')
-});
-```
-
-A 401 whose `Authorization` no longer matches the current token is ignored: the user signed out, or signed in as someone else, while that request was in flight, so the 401 belongs to a session that is already gone. Set `ignoreStaleUnauthorized: false` to turn this off. A request that set its own `Authorization` header is never treated as stale.
-
-### Client Events
-
-```typescript
-client.on('request', (e) => {}); // { configId, method, url, config }
-client.on('response', (e) =>
-  addBreadcrumb(`${e.method} ${e.url}`, { status: e.status, ms: e.durationMs })
-);
-client.on('error', (e) => {
-  // e.status, e.durationMs, e.error, e.isNetworkError, e.pageTerminating
-  if (e.isNetworkError && !e.pageTerminating) probeConnectivity();
-  if ((e.status ?? 0) >= 500 || (e.isNetworkError && !e.pageTerminating))
-    reportError(e.error);
-});
-client.on('retry', (e) => {}); // { attempt, delayMs, error }
-client.on('refresh', (tokens) => {});
-client.on('unauthorized', (err) => {});
-client.on('invalidate', () => {}); // e.g. re-render previews when the cache is cleared
-```
-
-Event payloads are only built when a listener exists. `pageTerminating` is true for requests killed by the page unloading. Axly tracks `pagehide`/`pageshow` automatically; call `markPageTerminating()` right before a scripted `location.href = …`.
-
-`errorHandler` still runs first. If it returns a response (e.g. an offline fallback), the request succeeds and no `error` event or toast fires.
-
-### Error Messages & Helpers
-
-```typescript
-import {
-  getErrorMessage,
-  getErrorMessageAsync,
   getErrorStatus,
+  getErrorData,
   getServerErrorCode,
   isNetworkError,
   isTimeoutError,
   isCancelledError
 } from 'axly';
 
-toast.error(getErrorMessage(err, 'Could not save the order.'));
+try {
+  await client.request({ method: 'POST', url: '/subscriptions/renew' });
+} catch (err) {
+  getErrorStatus(err); // 422 | undefined
+  getErrorData(err); // response body
+  getServerErrorCode(err); // 'SUBSCRIPTION_EXPIRED' from { code } or { error: { code } }
+  isNetworkError(err); // offline / DNS / CORS / timeout
+  isTimeoutError(err); // ECONNABORTED / ETIMEDOUT
+  isCancelledError(err);
+}
 ```
 
-`getErrorMessage` returns the first of these that applies:
+### Readable Error Messages
 
-1. The server's own message. It understands `{ message }`, `{ error }`, `{ error: { message, issues, fieldErrors } }`, `{ errors: [] }`, `{ detail }`, and plain text; it never returns an HTML error page.
-2. A readable line for the status. Override it with `{ statusMessages, networkMessage, serverMessage, extract }`.
-3. Your fallback. Axios's "Request failed with status code 403" is never shown.
+`getErrorMessage` picks the best line for a toast: the server's message, else what the status means, else (for errors that never reached a server) the error's own message, else your fallback. It never returns Axios's "Request failed with status code 403".
 
-#### Form field errors
+```typescript
+import {
+  getErrorMessage,
+  getErrorMessageAsync,
+  extractServerMessage
+} from 'axly';
+
+toast.error(getErrorMessage(err));
+toast.error(getErrorMessage(err, 'Could not save the order.'));
+
+// Your own status messages / network text
+getErrorMessage(err, 'Failed', {
+  statusMessages: {
+    403: 'Ask your admin for access.',
+    409: 'Someone else edited this.'
+  },
+  networkMessage: 'You are offline.',
+  serverMessage: 'Our server had a problem.'
+});
+
+// Disable the built-in status messages
+getErrorMessage(err, 'Failed', { statusMessages: false });
+
+// Custom envelope
+getErrorMessage(err, 'Failed', {
+  extract: (data) => (data as { error_description?: string }).error_description
+});
+
+// Error body still a Blob (raw axios blob request)
+const message = await getErrorMessageAsync(err);
+
+// Directly from a body
+extractServerMessage({ error: { message: 'Email taken' } }); // 'Email taken'
+extractServerMessage({ errors: [{ message: 'Name required' }] }); // 'Name required'
+extractServerMessage({ detail: 'Not found' }); // 'Not found'
+extractServerMessage('<html>…</html>'); // undefined
+```
+
+Understood envelopes: `{ message }`, `{ error: string }`, `{ error: { message | issues | fieldErrors } }`, `{ errors: [...] }`, `{ detail }`, and plain text (HTML pages are ignored).
+
+### Form Field Errors
+
+`getFieldErrors` turns a validation error into `{ fieldName: message }`, ready for a form library. It understands Zod issues, `flatten().fieldErrors`, express-validator, FastAPI, Laravel and Rails style bodies — at the top level or under `error`.
 
 ```typescript
 import { getFieldErrors } from 'axly';
+import { useForm } from 'react-hook-form';
 
-const fields = getFieldErrors<'name' | `items[${number}].qty`>(err);
-// { 'items[0].qty': 'Required', name: 'Too short' }
-form.setErrors(fields);
+type OrderForm = { customer: string; 'items[0].quantity': number };
+
+const { setError, handleSubmit } = useForm<OrderForm>();
+
+const onSubmit = handleSubmit(async (values) => {
+  try {
+    await apiClient.request({ method: 'POST', url: '/orders', data: values });
+  } catch (err) {
+    const fields = getFieldErrors<keyof OrderForm & string>(err);
+    for (const [name, message] of Object.entries(fields)) {
+      setError(name as keyof OrderForm, { message });
+    }
+    if (Object.keys(fields).length === 0) toast.error(getErrorMessage(err));
+  }
+});
 ```
 
-It understands Zod `issues` (full paths, so `['items', 0, 'qty']` → `items[0].qty`), `fieldErrors` maps, express-validator / FastAPI `errors: [{ param | loc, msg }]` and Laravel/Rails `errors: { field: [...] }`. These can sit at the top level of the body or under `error`. Change the path format with `{ formatPath }`, or plug in your own envelope with `{ extract }`.
-
-`RequestError` now has `status`, `data` and `isNetworkError`. For `responseType: 'blob'` requests, error bodies are read back into JSON automatically (`parseErrorBlobs`, default `true`), so the message is available synchronously.
-
-### File Downloads
-
 ```typescript
-const { download } = useAxly(client);
+// { error: { issues: [{ path: ['items', 0, 'quantity'], message: 'Too small' }] } }
+getFieldErrors(err); // { 'items[0].quantity': 'Too small' }
 
-await download({
-  url: '/reports/sales.xlsx',
-  method: 'POST',
-  data: filters,
-  expectedType: 'spreadsheetml'
-});
-// → validates non-empty + MIME type (a JSON error sent with a 200 throws its message),
-//   names the file from Content-Disposition (or `fileName`), saves it in the browser.
+// { errors: { email: ['The email has already been taken.'] } }   (Laravel)
+getFieldErrors(err); // { email: 'The email has already been taken.' }
 
-const { blob } = await client.download({
-  url: '/orders/1/pdf',
-  save: false
+// Custom path format
+getFieldErrors(err, { formatPath: (path) => path.join('.') }); // 'items.0.quantity'
+
+// Custom extractor (tried first)
+getFieldErrors(err, {
+  extract: (data) => (data as { invalid?: Record<string, string> }).invalid
 });
-showBlobInWindow(previewWindow, blob);
 ```
 
-`saveBlobAsFile`, `showBlobInWindow` and `parseContentDispositionFileName` are exported too.
+### Global errorHandler
 
-To cache generated files (e.g. a document PDF opened for View, then Print, then Share), give `download` a cache and turn on dedupe:
+`errorHandler` sees every Axios error after retries. Return a response to resolve the request with it; throw to let it fail normally.
 
 ```typescript
-const { blob } = await client.download({
-  url: `/quotations/${id}/pdf`,
-  save: false,
-  cache: { ttl: 5 * 60_000, key: quotation.updatedAt }, // an edit busts it
-  dedupe: true // View + Download clicked together → one request
+const client = createAxlyClient({
+  baseURL,
+  errorHandler: async (err) => {
+    // Serve an offline fallback for one endpoint
+    if (!err.response && err.config?.url === '/feature-flags') {
+      return {
+        data: { flags: {} },
+        status: 200,
+        statusText: 'OK (offline fallback)',
+        headers: {},
+        config: err.config
+      } as AxiosResponse;
+    }
+    throw err; // everything else fails as usual
+  }
 });
-
-client.invalidate({ url: /\/pdf/ }); // e.g. after document settings change
-client.on('invalidate', () => rerenderPreviews());
 ```
 
-The cache key includes `responseType` and `baseURL`, so a blob download never collides with a JSON read of the same URL. The cache is LRU-bounded.
-
-### Cancellation with External Signals
+### Interceptors
 
 ```typescript
-useQuery({
-  queryKey: ['users', params],
-  queryFn: ({ signal }) =>
-    request({ method: 'GET', url: '/users', params, signal }).then(
-      (r) => r.data
-    )
+import type { InternalAxiosRequestConfig, AxiosResponse } from 'axios';
+
+const client = createAxlyClient({
+  baseURL,
+  requestInterceptors: [
+    (config: InternalAxiosRequestConfig) => {
+      config.headers.set('X-Request-Id', crypto.randomUUID());
+      return config;
+    },
+    async (config) => {
+      config.headers.set('X-Device', await getDeviceId());
+      return config;
+    }
+  ],
+  responseInterceptors: [
+    (response: AxiosResponse) => {
+      const ms =
+        Date.now() - (response.config.axlyMeta?.startedAt ?? Date.now());
+      console.debug(`${response.config.url} ${response.status} in ${ms}ms`);
+      return response;
+    }
+  ]
+});
+
+// Or use the Axios instance directly
+client.getInstance().interceptors.response.use(undefined, (error) => {
+  reportToSentry(error);
+  return Promise.reject(error);
 });
 ```
 
 ### Per-Request Context
 
-Pass app-level flags to your interceptors, custom adapters and `errorHandler` without marker headers. A header would have to be stripped before it reaches the wire, or it triggers a CORS preflight. `context` lands on `config.axlyMeta.context` and is never sent.
-
-```typescript
-await request({
-  method: 'POST',
-  url: entry.url,
-  data: entry.body,
-  idempotencyKey: entry.key,
-  context: { offlineBypass: true }
-});
-
-// interceptor / adapter / errorHandler:
-if (config.axlyMeta?.context?.offlineBypass) return config;
-```
-
-A FormData body sent with a bare `multipart/form-data` content type (no boundary) has that header dropped, so the runtime sets it with the boundary.
-
-### requestData & Response Unwrapping
-
-Most calls only want the body, and often only the `data` field inside it. Set `unwrap` once per config, then use `requestData`:
+Pass app-level flags to interceptors, adapters and `errorHandler` without marker headers. `context` is never sent to the server.
 
 ```typescript
 const client = createAxlyClient({
-  baseURL: '/api',
-  unwrap: (body) => (body as { data: unknown }).data
+  baseURL,
+  requestInterceptors: [
+    (config) => {
+      if (config.axlyMeta?.context?.['skipTenant'] !== true) {
+        config.headers.set('X-Tenant-Id', tenant.id);
+      }
+      return config;
+    }
+  ],
+  errorHandler: (err) => {
+    if (err.config?.axlyMeta?.context?.['silent']) {
+      // e.g. don't report background polling errors
+    }
+    throw err;
+  }
 });
 
-const user = await client.requestData<User>({ method: 'GET', url: '/me' });
-// Same as: (await client.request<{ data: User }>({ ... })).data.data
-
-// Need `meta` too? Skip unwrap for this call:
-const page = await requestData<{ data: Row[]; meta: Meta }>({
-  method: 'POST',
-  url: '/rows/list',
-  data: filters,
-  unwrap: false
-});
-
-useQuery({
-  queryKey: ['me'],
-  queryFn: ({ signal }) =>
-    requestData<User>({ method: 'GET', url: '/me', signal })
+await client.request({
+  method: 'GET',
+  url: '/public/plans',
+  context: { skipTenant: true, silent: true }
 });
 ```
 
-`useAxly` returns `requestData` too. Without `unwrap`, `requestData` resolves with the raw body. To type helpers that take a request function, use `AxlyRequestFn<C>` / `AxlyRequestDataFn<C>` instead of `ReturnType<typeof useAxly>['request']`.
+### Request Metadata (axlyMeta)
 
-### Timeout Policies
+Every request Axly sends carries `config.axlyMeta` — readable in interceptors, `errorHandler`, `err.config` and `response.config`:
 
 ```typescript
-import { createTimeoutPolicy } from 'axly';
+interface AxlyRequestMeta {
+  configId: string;
+  startedAt: number; // Date.now() before the first attempt
+  attempt: number; // zero-based attempt on the wire
+  idempotencyKey?: string;
+  context?: Record<string, unknown>;
+}
+```
 
-createAxlyClient({
-  baseURL: '/api',
-  // JSON reads fail fast on a dead socket; writes and file transfers keep axly's defaults.
-  timeout: createTimeoutPolicy({ read: 45_000 /*, write, transfer */ })
+```typescript
+client.on('response', ({ response }) => {
+  const meta = response.config.axlyMeta;
+  console.log(
+    meta?.configId,
+    'attempt',
+    meta?.attempt,
+    'key',
+    meta?.idempotencyKey
+  );
 });
 ```
 
-A transfer is a blob, arraybuffer or stream response, or a FormData or Blob body. Any kind you leave out falls back to axly's default: 100s, or 120s for uploads and 15 min for downloads. An explicit per-request `timeout` always wins.
+### Automatic Idempotency
+
+For APIs that support the `Idempotency-Key` header, Axly can make every write safe to retry:
+
+```typescript
+const client = createAxlyClient({
+  baseURL,
+  idempotency: true // or IdempotencyOptions
+});
+
+await client.request({
+  method: 'POST',
+  url: '/orders',
+  data: order,
+  retry: 3 // safe: every attempt carries the same key
+});
+```
+
+How it works:
+
+- Each `POST`/`PUT`/`PATCH`/`DELETE` gets an `Idempotency-Key`. An **identical** write (method + URL + params + body, files included) keeps the **same key** until its outcome is known.
+- **Success** or a **definite refusal** (4xx) → the next identical write gets a new key.
+- **No answer** (network, timeout, 408, 429, 5xx) → the key is kept, and stored (default `localStorage`) so a manual retry — even after a reload — is replayed by the server instead of writing twice.
+- An identical write **still in flight** is answered by the first one (`coalesce`), e.g. a double-clicked submit.
+- Keyed writes retry on indeterminate errors, including the server's `409 IDEMPOTENT_REQUEST_IN_PROGRESS`.
+
+```typescript
+// Options
+createAxlyClient({
+  baseURL,
+  idempotency: {
+    header: 'X-Idempotency-Key',
+    methods: ['POST', 'PATCH'],
+    coalesce: true,
+    storage: sessionStorage, // or null for memory only
+    maxAge: 12 * 60 * 60_000,
+    maxStored: 100,
+    inProgressCodes: ['REQUEST_IN_PROGRESS'],
+    generateKey: () => `web-${crypto.randomUUID()}`
+  }
+});
+
+// Skip for one request
+await client.request({
+  method: 'POST',
+  url: '/analytics',
+  data,
+  idempotencyKey: false
+});
+
+// Was this a replay of an earlier attempt?
+import { isReplayedResponse } from 'axly';
+const res = await client.request({ method: 'POST', url: '/payments', data });
+if (isReplayedResponse(res)) console.log('Already processed earlier');
+```
+
+### Caller-Owned Idempotency Keys
+
+An explicit key is always sent (even without `idempotency` on the config) and is never replaced:
+
+```typescript
+import { createIdempotencyKey, idempotentRequest } from 'axly';
+
+const key = createIdempotencyKey();
+
+// Spread in a retry-safe preset: key + 5 retries on indeterminate errors + no error toast
+await client.request({
+  method: 'POST',
+  url: '/payments',
+  data: payment,
+  ...idempotentRequest(key)
+});
+
+// Or set it yourself
+await client.request({
+  method: 'POST',
+  url: '/payments',
+  data: payment,
+  idempotencyKey: key
+});
+
+// A key in customHeaders is also respected
+await client.request({
+  method: 'POST',
+  url: '/payments',
+  data: payment,
+  customHeaders: { 'Idempotency-Key': key }
+});
+```
+
+Handling the server's idempotency conflicts:
+
+```typescript
+import { isRequestInProgress, isIdempotencyKeyReused } from 'axly';
+
+try {
+  await client.request({
+    method: 'POST',
+    url: '/orders',
+    data,
+    idempotencyKey: key
+  });
+} catch (err) {
+  if (isRequestInProgress(err)) {
+    toast.info('Your order is still being processed…');
+  } else if (isIdempotencyKeyReused(err)) {
+    toast.warning(
+      'An earlier attempt may have created this order. Please check before saving again.'
+    );
+  }
+}
+```
+
+### Form-Owned Keys with useIdempotencyKey
+
+A form that can be submitted several times needs one key per **record**, not per click. `useIdempotencyKey` reuses the key while nobody knows whether the write landed and mints a new one once someone does.
+
+```tsx
+import {
+  useAxlyMutation,
+  useIdempotencyKey,
+  fingerprintBody,
+  getErrorMessage
+} from 'axly';
+
+function NewOrderForm() {
+  const idem = useIdempotencyKey({ persistKey: 'sales-order:new' }); // survives reloads
+  const { mutateAsync, isPending } = useAxlyMutation({ client: apiClient });
+
+  const submit = async (values: OrderInput) => {
+    const key = idem.take(fingerprintBody(values)); // same content → same key
+    try {
+      await mutateAsync({
+        method: 'POST',
+        url: '/orders',
+        data: values,
+        idempotencyKey: key,
+        retry: 3
+      });
+      idem.settle(); // success → next save gets a new key
+      toast.success('Order saved');
+    } catch (err) {
+      idem.settle(err); // refusal → new key; no answer → keep it
+      toast.error(getErrorMessage(err));
+    }
+  };
+
+  return (
+    <OrderEditor onSubmit={submit} onReset={idem.reset} busy={isPending} />
+  );
+}
+```
+
+With a fingerprint, a kept key is only reused for the **same** content (files are compared by name, size and type), so editing the form after a failed attempt produces a new key.
+
+### Client Events & Logging
+
+```typescript
+const offs = [
+  client.on('request', ({ method, url }) => console.debug('→', method, url)),
+
+  client.on('response', ({ method, url, status, durationMs }) =>
+    metrics.timing('http', durationMs, { method, url, status })
+  ),
+
+  client.on(
+    'error',
+    ({ method, url, status, isNetworkError, pageTerminating, error }) => {
+      if (pageTerminating) return; // aborted by navigation, not an outage
+      if (isNetworkError) return offlineBanner.show();
+      Sentry.captureException(error, { tags: { method, url, status } });
+    }
+  ),
+
+  client.on('retry', ({ url, attempt, delayMs }) =>
+    console.warn(`retry #${attempt} of ${url} in ${delayMs}ms`)
+  ),
+
+  client.on('refresh', ({ accessToken }) =>
+    broadcast.postMessage({ accessToken })
+  ),
+  client.on('refreshFail', (err) => console.error('refresh failed', err)),
+  client.on('unauthorized', (err) => console.warn('401 from', err.config?.url)),
+  client.on('invalidate', () => console.debug('cache invalidated')),
+  client.on('destroy', () => console.debug('client destroyed'))
+];
+
+// Later
+offs.forEach((off) => off());
+```
+
+### Page Teardown Detection
+
+When a page unloads, the browser aborts every in-flight request and Axios reports each as a network error. Axly tracks teardown (`pagehide`, reset on `pageshow` / visible) and sets `pageTerminating: true` on the `error` event so these are not reported as outages.
+
+For a scripted navigation, mark it **before** navigating — sockets can die before `pagehide`:
+
+```typescript
+import { markPageTerminating, isPageTerminating } from 'axly';
+
+function hardReload() {
+  markPageTerminating();
+  window.location.reload();
+}
+
+client.on('error', (e) => {
+  if (e.pageTerminating || isPageTerminating()) return;
+  reportError(e.error);
+});
+```
 
 ### Chunked Batches (Imports & Sync)
+
+`runInChunks` sends a large list in sequential chunks with per-chunk retry, progress, a stop signal and a circuit breaker. Every chunk is reported (`fulfilled`, `rejected` or `skipped`), so you always know which items are left.
 
 ```typescript
 import { runInChunks } from 'axly';
 
+const controller = new AbortController();
+
 const summary = await runInChunks({
-  items: rows,
-  chunkSize: 500,
-  run: (chunk, { signal }) =>
-    client.requestData<ChunkResult>({
+  items: rows, // 10 000 rows
+  chunkSize: 200,
+  run: (chunk, { index, attempt, signal }) =>
+    client.requestData({
       method: 'POST',
-      url: '/customers/import',
-      data: { rows: chunk },
+      url: '/contacts/import',
+      data: { rows: chunk, batch: index },
+      idempotencyKey: `import-${importId}-${index}`, // retry-safe
       signal
     }),
-  retry: 4, // per chunk, only for no-response / 408 / 429 / 5xx (`shouldRetry` to change)
-  maxConsecutiveFailures: 3, // API down → stop instead of grinding through the file
-  signal: stopController.signal, // stops BETWEEN chunks; a sent chunk always finishes
-  onProgress: ({ processedItems, totalItems }) =>
-    setProgress(processedItems / totalItems)
+  retry: 3, // per chunk (default 3)
+  retryDelay: (attempt) => 1000 * 2 ** attempt, // default 1s, 2s, 4s… max 15s
+  shouldRetry: (error) => isNetworkError(error), // default: no response, 408, 429, 5xx
+  maxConsecutiveFailures: 3, // stop when the API looks down
+  signal: controller.signal, // stop between chunks
+  abortInFlight: false, // true also aborts the running chunk
+  onProgress: ({ processedItems, totalItems, failedChunks }) =>
+    setProgress({ done: processedItems, total: totalItems, failedChunks }),
+  onChunk: (outcome) => {
+    if (outcome.status === 'rejected')
+      console.warn('chunk failed', outcome.index, outcome.error);
+  }
 });
 
-// Every chunk is reported: 'fulfilled' (result), 'rejected' (error) or 'skipped' (never sent).
-const leftOver = summary.chunks
+console.log(
+  summary.fulfilled,
+  summary.rejected,
+  summary.skipped,
+  summary.stoppedBy
+);
+
+// Items still to send (rejected or skipped)
+const remaining = summary.chunks
   .filter((c) => c.status !== 'fulfilled')
   .flatMap((c) => c.items);
+
+// Stop button
+stopButton.onclick = () => controller.abort();
 ```
 
-`summary.stoppedBy` is `'abort'`, `'failures'` or `null`. With automatic idempotency on, a chunk whose response was lost is replayed by the server on retry, not written twice. Set `abortInFlight: true` if the stop signal should also abort the chunk on the wire.
+`ChunkOutcome` = `{ index, start, items, status, result?, error?, attempts }`; `stoppedBy` is `'abort'`, `'failures'` or `null`.
 
 ### Server Clock
 
-Turn on `trackServerTime: true` to learn the device-to-server clock offset from `Date` response headers. Your server must expose `Date` via CORS. Then use `client.serverNow()` for the server's time and `client.getServerTimeOffset()` for the offset in ms.
+Countdowns, OTP timers and "expires in" labels need the server's time, not a possibly wrong device clock:
 
-### Render-Efficient useAxly
+```typescript
+const client = createAxlyClient({ baseURL, trackServerTime: true });
 
-`useAxly` re-renders a component only for the state fields it actually reads:
+await client.request({ method: 'GET', url: '/me' }); // any response with a `Date` header
 
-```tsx
-const { request } = useAxly(client); // never re-renders, no progress listeners attached
-const { request, isLoading } = useAxly(client); // re-renders only when isLoading changes
-const { request, uploadProgress } = useAxly(client); // progress tracked only here
+const now = client.serverNow(); // server epoch ms
+const offset = client.getServerTimeOffset(); // server − device, ms
+const secondsLeft = Math.max(
+  0,
+  Math.round((otpExpiresAt - client.serverNow()) / 1000)
+);
 ```
 
-`useAxlyQuery` now refetches when the request's method, URL, params or body change. It also aborts superseded fetches and fetches still running at unmount.
+The offset is measured against the request midpoint, slow round trips (> 10 s) are ignored, and a better sample replaces a worse one. In browsers the server must expose `Date` via `Access-Control-Expose-Headers` for cross-origin APIs.
+
+### Raw Axios Access
+
+```typescript
+// Raw axios options for one request
+await client.request({
+  method: 'GET',
+  url: '/items',
+  params: { ids: [1, 2, 3] },
+  axiosOptions: {
+    paramsSerializer: { indexes: null }, // ids=1&ids=2&ids=3
+    maxRedirects: 0,
+    validateStatus: (s) => s < 500
+  }
+});
+
+// Instance defaults per config
+createAxlyClient({
+  baseURL,
+  axiosConfig: {
+    paramsSerializer: { indexes: null },
+    maxContentLength: 50 * 1024 * 1024,
+    adapter: 'fetch'
+  }
+});
+
+// The instance itself
+const axiosInstance = client.getInstance('default');
+```
+
+### Node.js Usage
+
+```typescript
+// server.ts — no React needed
+import {
+  createAxlyNodeClient,
+  getErrorMessage,
+  runInChunks
+} from 'axly/client';
+
+const github = createAxlyNodeClient({
+  baseURL: 'https://api.github.com',
+  token: process.env.GITHUB_TOKEN,
+  headers: {
+    'User-Agent': 'my-service',
+    Accept: 'application/vnd.github+json'
+  },
+  timeout: 15_000,
+  shouldRetry: (err) => !err.response || err.response.status >= 500
+});
+
+try {
+  const repos = await github.requestData<Array<{ full_name: string }>>({
+    method: 'GET',
+    url: '/user/repos',
+    params: { per_page: 100 },
+    retry: 2
+  });
+  console.log(repos.map((r) => r.full_name));
+} catch (err) {
+  console.error(getErrorMessage(err));
+}
+
+// Downloading in Node: you get the Blob, nothing is saved automatically
+import { writeFile } from 'node:fs/promises';
+const { blob } = await github.download({ url: '/repos/owner/repo/zipball' });
+await writeFile('repo.zip', Buffer.from(await blob.arrayBuffer()));
+
+// Release resources in short-lived scripts / tests
+github.destroy();
+```
 
 ### Full Example: Production App Client
 
 ```typescript
+// api/client.ts
 import {
   createAxlyClient,
   createTimeoutPolicy,
   markPageTerminating
 } from 'axly';
+import { toast } from 'sonner';
+import { auth } from './auth';
 
-export const axlyClient = createAxlyClient(
+interface Envelope<T> {
+  success: boolean;
+  message: string;
+  data: T;
+}
+
+export const api = createAxlyClient(
   {
-    mainBackend: {
-      baseURL: config.apiURL,
-      withCredentials: true,
-      tokenCallbacks: { getAccessToken: () => tokenStorage.get() },
-      timeout: createTimeoutPolicy({ read: 45_000 }),
-      unwrap: (body) => (body as { data: unknown }).data,
-      idempotency: true,
-      trackServerTime: true,
-      responseInterceptors: [(res) => relabel(res)],
-      errorHandler: async (err) =>
-        (await offlineFallback(err)) ?? Promise.reject(err),
-      onUnauthorized: () => {
+    default: {
+      baseURL: import.meta.env.VITE_API_URL,
+      multiToken: true,
+      refreshEndpoint: '/auth/refresh',
+      tokenCallbacks: {
+        getAccessToken: () => auth.accessToken,
+        setAccessToken: (t) => auth.setAccessToken(t),
+        getRefreshToken: () => auth.refreshToken,
+        setRefreshToken: (t) => auth.setRefreshToken(t)
+      },
+      onRefreshFail: () => auth.signOut(),
+      onUnauthorized: async () => {
+        await auth.signOut();
         markPageTerminating();
-        auth.logout();
-        location.href = '/login';
-      }
+        window.location.assign('/login?expired=1');
+      },
+      headers: () => ({
+        'X-Tenant-Id': auth.tenantId,
+        'X-Timezone': Intl.DateTimeFormat().resolvedOptions().timeZone
+      }),
+      timeout: createTimeoutPolicy({
+        read: 30_000,
+        write: 60_000,
+        transfer: 10 * 60_000
+      }),
+      idempotency: true,
+      dedupeRequests: true,
+      trackServerTime: true,
+      unwrap: (body) => (body as Envelope<unknown>).data,
+      toastHandler: (message, type) =>
+        type === 'error' ? toast.error(message)
+        : type === 'success' ? toast.success(message)
+        : toast(message)
     },
-    publicBackend: { baseURL: config.apiURL, idempotency: true }
+    files: {
+      baseURL: import.meta.env.VITE_FILES_URL,
+      tokenCallbacks: { getAccessToken: () => auth.accessToken }
+    }
   },
-  { defaultConfigId: 'mainBackend' }
+  { cacheMaxEntries: 1000 }
 );
 
-axlyClient.on('error', (e) => {
-  if (e.pageTerminating) return;
-  if (e.isNetworkError) emitNetworkRequestFailed();
-  if (e.isNetworkError || (e.status ?? 0) >= 500)
-    reportError(e.error, { url: e.url, ms: e.durationMs });
+api.on('error', ({ error, pageTerminating, isNetworkError }) => {
+  if (pageTerminating || isNetworkError) return;
+  console.error(error);
 });
+
+// api/orders.ts
+export const ordersApi = {
+  list: (params: { page: number; status?: string }, signal?: AbortSignal) =>
+    api.requestData<Order[]>({
+      method: 'GET',
+      url: '/orders',
+      params,
+      signal,
+      cache: { ttl: 15_000, staleWhileRevalidate: 60_000 }
+    }),
+  get: (id: string) =>
+    api.requestData<Order>({ method: 'GET', url: `/orders/${id}` }),
+  create: (data: OrderInput) =>
+    api.requestData<Order>({
+      method: 'POST',
+      url: '/orders',
+      data,
+      retry: 3,
+      successToast: true,
+      errorToast: true
+    }),
+  remove: async (id: string) => {
+    await api.request({
+      method: 'DELETE',
+      url: `/orders/${id}`,
+      errorToast: true
+    });
+    api.invalidate({ url: /\/orders/ });
+  },
+  invoice: (id: string) =>
+    api.download({
+      configId: 'files',
+      url: `/invoices/${id}.pdf`,
+      expectedType: 'application/pdf',
+      errorToast: true
+    })
+};
 ```
 
 ---
 
 ## 📘 TypeScript
 
-Axly is written in strict TypeScript.
-
-```typescript
-interface User {
-  id: number;
-  name: string;
-}
-interface CreateUserPayload {
-  name: string;
-}
-
-// Response + body generics
-const res = await client.request<User, CreateUserPayload>({
-  method: 'POST',
-  url: '/users',
-  data: { name: 'Jane' }
-});
-res.data.id; // number
-
-// configId is narrowed to the config map keys
-const multi = createAxlyClient({
-  default: { baseURL: 'https://api.example.com' },
-  billing: { baseURL: 'https://billing.example.com' }
-});
-multi.request({ method: 'GET', url: '/invoices', configId: 'billing' }); // ✅
-multi.request({ method: 'GET', url: '/invoices', configId: 'billng' }); // ❌ type error
-
-// Hooks
-const { data } = useAxlyQuery<User[]>({
-  client,
-  request: { method: 'GET', url: '/users' }
-});
-// data?.data: User[] | undefined
-
-const mutation = useAxlyMutation<User, CreateUserPayload>({ client });
-```
-
-Exported types:
-
 ```typescript
 import type {
-  AxlyClient,
+  // Configuration
   AxlyConfig,
-  RequestOptions,
-  UploadOptions,
-  InvalidateOptions,
-  CacheOptions,
-  ContentType,
-  ShouldRetry,
+  AxlyClientOptions,
   TokenCallbacks,
   RefreshTokens,
-  StateData,
-  RequestStatus,
+  IdempotencyOptions,
+  IdempotencyStorage,
+  TimeoutPolicy,
+  TimeoutContext,
+  DynamicHeaders,
+  HeaderValue,
+  Unwrap,
   ToastHandler,
   ToastOptions,
   CustomToastMessageType,
-  EventHandler,
+  // Requests
+  RequestOptions,
+  DataRequestOptions,
+  UploadOptions,
+  DownloadOptions,
+  DownloadResult,
+  CacheOptions,
+  InvalidateOptions,
+  ContentType,
+  RequestContext,
+  AxlyRequestMeta,
+  ShouldRetry,
+  RetryDelay,
+  // Client & state
+  AxlyClient,
+  AxlyRequestFn,
+  AxlyRequestDataFn,
+  StateData,
+  StateUpdater,
+  RequestStatus,
+  // Events
+  AxlyEventMap,
+  AxlyRequestEvent,
+  AxlyResponseEvent,
+  AxlyErrorEvent,
+  AxlyRetryEvent,
+  // Hooks
+  UseAxlyResult,
   AxlyQueryOptions,
   AxlyQueryResult,
   AxlyMutationOptions,
-  AxlyMutationResult
+  AxlyMutationResult,
+  IdempotencyKeyHandle,
+  UseIdempotencyKeyOptions,
+  // Utilities
+  ErrorMessageOptions,
+  FieldErrorOptions,
+  TimeoutPolicyOptions,
+  RunInChunksOptions,
+  ChunkOutcome,
+  ChunkProgress,
+  ChunkRunInfo,
+  ChunkRunSummary,
+  ChunkStatus
 } from 'axly';
 ```
+
+### Typed responses and bodies
+
+```typescript
+interface CreateUser {
+  name: string;
+}
+interface User extends CreateUser {
+  id: number;
+}
+
+const res = await client.request<User, CreateUser>({
+  method: 'POST',
+  url: '/users',
+  data: { name: 'Jane' } // checked against CreateUser
+});
+res.data.id; // number
+```
+
+### Typed config ids
+
+```typescript
+const client = createAxlyClient({
+  default: { baseURL: 'https://api.example.com' },
+  billing: { baseURL: 'https://billing.example.com' }
+});
+// AxlyClient<'default' | 'billing'>
+
+type ApiClient = typeof client;
+```
+
+### Helpers that take a request function
+
+`AxlyRequestFn` / `AxlyRequestDataFn` match both `client.request` and `useAxly().request`:
+
+```typescript
+import type { AxlyRequestDataFn } from 'axly';
+
+export const fetchUsers = (requestData: AxlyRequestDataFn) =>
+  requestData<User[]>({ method: 'GET', url: '/users' });
+
+await fetchUsers(client.requestData); // outside React
+
+function Users() {
+  const { requestData, isLoading } = useAxly(client);
+  useEffect(() => {
+    void fetchUsers(requestData).then(setUsers); // with loading state
+  }, [requestData]);
+}
+```
+
+### axlyMeta on Axios configs
+
+Axly augments Axios's `AxiosRequestConfig` with `axlyMeta?: AxlyRequestMeta`, so `config.axlyMeta` is typed in interceptors and on `err.config` without casts.
 
 ---
 
@@ -1612,7 +2508,7 @@ v3 keeps the high-level API (`createAxlyClient`, `useAxly`, `useAxlyQuery`, `use
 - To restore v2 retry behavior, pass `shouldRetry: () => true` on the config or request.
 - `useAxlyMutation<T, D, C>(...)` itself is unchanged — only the `AxlyMutationOptions` type dropped its middle generic.
 
-**New in v3:** `authScheme`, `shouldRetry`, `cache.staleWhileRevalidate`, `invalidate({ url, predicate })`, the `axly/client` and `axly/react` entry points.
+**New in v3:** `authScheme`, `shouldRetry`, `retryDelay`, `cache.staleWhileRevalidate`, `cache.key`, `invalidate({ url, predicate })`, `requestData` + `unwrap`, `download`, dynamic `headers` and async `getAccessToken`, `timeout` policies, `onUnauthorized`, automatic idempotency and `useIdempotencyKey`, client events, `context` / `axlyMeta`, `trackServerTime`, error and field-error helpers, `runInChunks`, and the `axly/client` and `axly/react` entry points.
 
 **Behavioral fixes:** cache keys are normalized (param order no longer matters), token refresh happens on the first `401`, and the cache sweep timer no longer keeps Node processes alive.
 
@@ -1620,14 +2516,17 @@ v3 keeps the high-level API (`createAxlyClient`, `useAxly`, `useAxlyQuery`, `use
 
 ## ✅ Best Practices
 
-- **Create one client per app** and share it via a module export or React context — don't create clients inside components.
-- **Name your main config `default`** in multi-config setups so most calls don't need `configId`.
-- **Use `useAxlyQuery` for reads, `useAxlyMutation` for writes**, and `useAxly` when you need progress state or cancellation.
-- **Invalidate after mutations** (`client.invalidate({ url: '/users' })`) and then `refetch()` affected queries.
+- **Create one client per app** and share it via a module export or React context — never create clients inside components.
+- **Name your main config `default`** (or set `defaultConfigId`) so most calls don't need `configId`.
+- **Use `useAxlyQuery` for reads, `useAxlyMutation` for writes**, and `useAxly` when you need progress state, downloads or cancellation.
+- **Set `unwrap` once** and use `requestData` instead of `res.data.data` everywhere.
+- **Invalidate after mutations** (`client.invalidate({ url: '/users' })`) and `refetch()` affected queries.
 - **Turn on `dedupeRequests`** for configs serving shared data (current user, feature flags).
 - **Cache rarely-changing data** (`cache: { ttl, staleWhileRevalidate }`); use `refetchInterval` for live data.
-- **Only retry idempotent requests** — be careful with `retry` on `POST`.
-- **Prefer `tokenCallbacks`** to keep tokens in a single source of truth, and handle `onRefreshFail` to send users to login.
+- **Only retry writes with an idempotency key** — enable `idempotency` or use `idempotentRequest(key)`.
+- **Prefer `tokenCallbacks`** to keep tokens in one source of truth; use `onUnauthorized` / `onRefreshFail` to send users to login.
+- **Show `getErrorMessage(err)`** in toasts and map `getFieldErrors(err)` onto forms.
+- **Ignore `pageTerminating` errors** in error reporting.
 - **In Node.js without React, import from `axly/client`.**
 
 ---
@@ -1649,9 +2548,9 @@ src/
 ├── index.ts              # root entry (client + hooks + types + utils)
 ├── client.ts             # createAxlyClient / createAxlyNodeClient  (axly/client)
 ├── types/index.ts        # public types
-├── utils/                # helpers and error classes
-├── internal/             # cache, deduper, emitter, executor (retry/refresh), request keys, token manager
-└── react/                # useAxly, useAxlyQuery, useAxlyMutation  (axly/react)
+├── utils/                # errors, http/error helpers, files, idempotency, chunks, timeouts, page lifecycle
+├── internal/             # cache, deduper, emitter, executor (retry/refresh), idempotency, request keys, server clock, token manager
+└── react/                # useAxly, useAxlyQuery, useAxlyMutation, useIdempotencyKey  (axly/react)
 ```
 
 A Husky pre-commit hook runs Prettier (via lint-staged), oxlint, and the TypeScript build.
