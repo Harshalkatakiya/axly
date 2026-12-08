@@ -1,5 +1,19 @@
-export const delay = (ms: number): Promise<void> =>
-  new Promise((r) => setTimeout(r, ms));
+export const delay = (ms: number, signal?: AbortSignal | null): Promise<void> =>
+  new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const onAbort = (): void => {
+      clearTimeout(id);
+      reject(signal?.reason);
+    };
+    const id = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 
 export const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null;
@@ -12,8 +26,12 @@ export const hasMessageInResponse = (
 export const isBrowser =
   typeof window !== 'undefined' && typeof window.document !== 'undefined';
 
+const HTML_TAG_RE = /<[^>]*>/g;
+
 export const sanitizeToastMessage = (message: string): string =>
-  message.replace(/<[^>]*>/g, '').trim();
+  message.indexOf('<') === -1 ?
+    message.trim()
+  : message.replace(HTML_TAG_RE, '').trim();
 
 export const exponentialBackoffWithJitter = (
   attempt: number,

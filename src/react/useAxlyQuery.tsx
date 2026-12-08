@@ -7,6 +7,7 @@ import type {
   RequestOptions,
   RequestStatus
 } from '../types/index.js';
+import useLatest from './useLatest.js';
 
 const useAxlyQuery = <T = unknown, D = unknown, C extends string = 'default'>(
   options: AxlyQueryOptions<T, D, C>
@@ -27,37 +28,39 @@ const useAxlyQuery = <T = unknown, D = unknown, C extends string = 'default'>(
   const [isFetching, setIsFetching] = useState(false);
 
   const mountedRef = useRef(true);
-  const requestRef = useRef<RequestOptions<D, C>>(request);
-  requestRef.current = request;
-  const onSuccessRef = useRef(onSuccess);
-  onSuccessRef.current = onSuccess;
-  const onErrorRef = useRef(onError);
-  onErrorRef.current = onError;
+  // Monotonic id of the latest fetch; responses from older fetches are dropped
+  // so an overlapping interval/refetch can't overwrite newer data.
+  const seqRef = useRef(0);
+  const requestRef = useLatest<RequestOptions<D, C>>(request);
+  const onSuccessRef = useLatest(onSuccess);
+  const onErrorRef = useLatest(onError);
 
-  const fetch = useCallback(async () => {
+  const runFetch = useCallback(async () => {
     if (!mountedRef.current) return;
+    const seq = ++seqRef.current;
+    const isCurrent = () => mountedRef.current && seq === seqRef.current;
     setIsFetching(true);
     setStatus('loading');
     try {
       const response = await (client as AxlyClient<C>).request<T, D>(
         requestRef.current
       );
-      if (!mountedRef.current) return;
+      if (!isCurrent()) return;
       setData(response);
       setError(null);
       setStatus('success');
       onSuccessRef.current?.(response);
     } catch (err) {
-      if (!mountedRef.current) return;
+      if (!isCurrent()) return;
       const normalizedError =
         err instanceof Error ? err : new Error(String(err));
       setError(normalizedError);
       setStatus('error');
       onErrorRef.current?.(normalizedError);
     } finally {
-      if (mountedRef.current) setIsFetching(false);
+      if (isCurrent()) setIsFetching(false);
     }
-  }, [client]);
+  }, [client, requestRef, onSuccessRef, onErrorRef]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -68,20 +71,16 @@ const useAxlyQuery = <T = unknown, D = unknown, C extends string = 'default'>(
 
   useEffect(() => {
     if (!enabled) return;
-    if (refetchOnMount) fetch();
-  }, [enabled, refetchOnMount, fetch]);
+    if (refetchOnMount) void runFetch();
+  }, [enabled, refetchOnMount, runFetch]);
 
   useEffect(() => {
     if (!enabled || !refetchInterval) return;
     const id = setInterval(() => {
-      fetch();
+      void runFetch();
     }, refetchInterval);
     return () => clearInterval(id);
-  }, [enabled, refetchInterval, fetch]);
-
-  const refetch = useCallback(async () => {
-    await fetch();
-  }, [fetch]);
+  }, [enabled, refetchInterval, runFetch]);
 
   return {
     data,
@@ -89,7 +88,7 @@ const useAxlyQuery = <T = unknown, D = unknown, C extends string = 'default'>(
     status,
     isLoading: status === 'loading',
     isFetching,
-    refetch
+    refetch: runFetch
   };
 };
 

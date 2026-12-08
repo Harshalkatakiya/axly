@@ -1,12 +1,15 @@
 import type { EventHandler } from '../types/index.js';
 
 export class Emitter {
-  private handlers = new Map<string, EventHandler[]>();
+  private handlers = new Map<string, Set<EventHandler>>();
 
   on(event: string, fn: EventHandler): () => void {
-    const list = this.handlers.get(event) ?? [];
-    list.push(fn);
-    this.handlers.set(event, list);
+    let set = this.handlers.get(event);
+    if (!set) {
+      set = new Set();
+      this.handlers.set(event, set);
+    }
+    set.add(fn);
     return () => this.off(event, fn);
   }
 
@@ -15,18 +18,26 @@ export class Emitter {
       this.handlers.delete(event);
       return;
     }
-    const list = (this.handlers.get(event) ?? []).filter((h) => h !== fn);
-    if (list.length) this.handlers.set(event, list);
-    else this.handlers.delete(event);
+    const set = this.handlers.get(event);
+    if (!set) return;
+    set.delete(fn);
+    if (set.size === 0) this.handlers.delete(event);
   }
 
   emit(event: string, ...args: unknown[]): void {
-    (this.handlers.get(event) ?? []).forEach((h) => {
+    const set = this.handlers.get(event);
+    if (!set) return;
+    // Snapshot so handlers that unsubscribe during emit don't skip siblings.
+    for (const h of [...set]) {
       try {
         h(...args);
       } catch {
         // swallow handler errors; one bad listener shouldn't break the others
       }
-    });
+    }
+  }
+
+  clear(): void {
+    this.handlers.clear();
   }
 }

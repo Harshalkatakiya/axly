@@ -13,7 +13,7 @@ Axly is a powerful and flexible HTTP client library built on top of Axios, desig
 
 ### Code Quality
 
-- **Linting**: `bun run lint` (ESLint with React hooks)
+- **Linting**: `bun run lint` (oxlint with TypeScript + React hooks rules)
 - **Type Safety**: Don't use `any` TypeScript types; leverage TypeScript features
 - **Formatting**: `bun run prettier` (Prettier with Tailwind plugin)
 - **Pre-commit**: Husky + lint-staged auto-formats on commit

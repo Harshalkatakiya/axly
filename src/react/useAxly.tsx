@@ -2,15 +2,18 @@ import type { AxiosResponse } from 'axios';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AxlyClient, RequestOptions, StateData } from '../types/index.js';
 
+const initialState: StateData = {
+  isLoading: false,
+  status: 'idle',
+  uploadProgress: 0,
+  downloadProgress: 0,
+  abortController: null
+};
+
 const useAxly = <C extends string = 'default'>(client: AxlyClient<C>) => {
   const mountedRef = useRef<boolean>(true);
-  const [state, setState] = useState<StateData>({
-    isLoading: false,
-    status: 'idle',
-    uploadProgress: 0,
-    downloadProgress: 0,
-    abortController: null
-  });
+  const abortRef = useRef<AbortController | null>(null);
+  const [state, setState] = useState<StateData>(initialState);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -20,30 +23,36 @@ const useAxly = <C extends string = 'default'>(client: AxlyClient<C>) => {
   }, []);
 
   const request = useCallback(
-    async <T = unknown, D = unknown>(
+    <T = unknown, D = unknown>(
       options: RequestOptions<D, C>
     ): Promise<AxiosResponse<T>> => {
-      const wrappedUpdater = (
+      const updater = (
         update: Partial<StateData> | ((prev: StateData) => StateData)
       ): void => {
         if (!mountedRef.current) return;
         if (typeof update === 'function') {
-          setState((prev) => (update as (prev: StateData) => StateData)(prev));
-        } else {
-          setState((prev) => ({ ...prev, ...update }));
+          setState(update);
+          return;
         }
+        if ('abortController' in update) {
+          abortRef.current = update.abortController ?? null;
+        }
+        setState((prev) => ({ ...prev, ...update }));
       };
-      return client.request<T, D>(options, wrappedUpdater);
+      return client.request<T, D>(options, updater);
     },
     [client]
   );
 
-  const cancelRequest = (): void => {
-    if (state.abortController) {
-      state.abortController.abort();
+  const cancelRequest = useCallback((): void => {
+    const controller = abortRef.current;
+    if (!controller) return;
+    controller.abort();
+    abortRef.current = null;
+    if (mountedRef.current) {
       setState((prev) => ({ ...prev, abortController: null }));
     }
-  };
+  }, []);
 
   return { request, cancelRequest, ...state };
 };

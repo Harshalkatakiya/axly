@@ -6,12 +6,7 @@ import type {
 } from 'axios';
 
 export type CustomToastMessageType =
-  | 'success'
-  | 'error'
-  | 'warning'
-  | 'info'
-  | 'custom'
-  | string;
+  'success' | 'error' | 'warning' | 'info' | 'custom' | string;
 
 export type ToastOptions =
   | Record<string, string | number | boolean | undefined>

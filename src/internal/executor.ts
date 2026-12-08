@@ -4,7 +4,7 @@ import type {
   AxiosRequestConfig,
   AxiosResponse
 } from 'axios';
-import axios from 'axios';
+import { isAxiosError, isCancel } from 'axios';
 import type { AxlyConfig } from '../types/index.js';
 import { AuthError, CancelledError, RequestError } from '../utils/errors.js';
 import { delay, exponentialBackoffWithJitter } from '../utils/index.js';
@@ -23,18 +23,13 @@ export interface ExecuteParams {
   onCancel?: () => void;
 }
 
+const RETRYABLE_CODES = new Set(['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT']);
+
 const defaultShouldRetry = (err: AxiosError): boolean => {
-  if (
-    err.code === 'ERR_NETWORK' ||
-    err.code === 'ECONNABORTED' ||
-    err.code === 'ETIMEDOUT'
-  )
-    return true;
+  if (err.code && RETRYABLE_CODES.has(err.code)) return true;
   const status = err.response?.status;
   if (status == null) return true;
-  if (status >= 500 && status < 600) return true;
-  if (status === 408 || status === 429) return true;
-  return false;
+  return (status >= 500 && status < 600) || status === 408 || status === 429;
 };
 
 export const executeRequest = async <T>(
@@ -53,6 +48,7 @@ export const executeRequest = async <T>(
   } = params;
 
   const predicate = shouldRetry ?? defaultShouldRetry;
+  const signal = requestConfig.signal as AbortSignal | undefined;
   let refreshAttempted = false;
   let lastError: AxiosError<T> | null = null;
 
@@ -60,14 +56,14 @@ export const executeRequest = async <T>(
     try {
       return await instance.request<T>(requestConfig);
     } catch (err) {
-      if (axios.isCancel(err)) {
+      if (isCancel(err)) {
         onCancel?.();
         throw new CancelledError();
       }
       const axiosErr = err as AxiosError<T>;
       lastError = axiosErr;
 
-      const is401 = axios.isAxiosError(err) && err.response?.status === 401;
+      const is401 = isAxiosError(err) && err.response?.status === 401;
       if (
         is401 &&
         !refreshAttempted &&
@@ -100,7 +96,12 @@ export const executeRequest = async <T>(
       }
 
       if (attempt < retry && predicate(axiosErr, attempt)) {
-        await delay(exponentialBackoffWithJitter(attempt));
+        try {
+          await delay(exponentialBackoffWithJitter(attempt), signal);
+        } catch {
+          onCancel?.();
+          throw new CancelledError();
+        }
         continue;
       }
       break;

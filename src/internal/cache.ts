@@ -11,20 +11,18 @@ export type CacheLookup<T = unknown> =
   | { status: 'stale'; response: AxiosResponse<T> }
   | { status: 'miss' };
 
+const MISS: CacheLookup<never> = { status: 'miss' };
+
 export class CacheStore {
-  private entries: Map<string, CacheEntry> = new Map();
-  private refreshingKeys: Set<string> = new Set();
+  private entries = new Map<string, CacheEntry>();
+  private refreshingKeys = new Set<string>();
   private timer: ReturnType<typeof setInterval> | null = null;
 
-  constructor(sweepIntervalMs = 60_000) {
-    this.timer = setInterval(() => this.sweep(), sweepIntervalMs);
-    const t = this.timer as unknown as { unref?: () => void };
-    if (typeof t.unref === 'function') t.unref();
-  }
+  constructor(private readonly sweepIntervalMs = 60_000) {}
 
   get<T = unknown>(key: string): CacheLookup<T> {
     const entry = this.entries.get(key);
-    if (!entry) return { status: 'miss' };
+    if (!entry) return MISS;
     const now = Date.now();
     if (now < entry.expiresAt) {
       return { status: 'fresh', response: entry.response as AxiosResponse<T> };
@@ -32,8 +30,8 @@ export class CacheStore {
     if (now < entry.staleUntil) {
       return { status: 'stale', response: entry.response as AxiosResponse<T> };
     }
-    this.entries.delete(key);
-    return { status: 'miss' };
+    this.delete(key);
+    return MISS;
   }
 
   set(
@@ -48,6 +46,7 @@ export class CacheStore {
       expiresAt: now + ttlMs,
       staleUntil: now + ttlMs + swrMs
     });
+    this.startSweep();
   }
 
   /** Returns true if this caller should perform the background refresh, false if one is already in-flight. */
@@ -64,11 +63,38 @@ export class CacheStore {
   invalidate(predicate?: (key: string) => boolean): void {
     if (!predicate) {
       this.entries.clear();
-      return;
+    } else {
+      for (const key of this.entries.keys()) {
+        if (predicate(key)) this.entries.delete(key);
+      }
     }
-    for (const key of this.entries.keys()) {
-      if (predicate(key)) this.entries.delete(key);
-    }
+    if (this.entries.size === 0) this.stopSweep();
+  }
+
+  destroy(): void {
+    this.stopSweep();
+    this.entries.clear();
+    this.refreshingKeys.clear();
+  }
+
+  private delete(key: string): void {
+    this.entries.delete(key);
+    if (this.entries.size === 0) this.stopSweep();
+  }
+
+  // The sweep timer only runs while there is something to sweep, so clients
+  // that never cache (or whose cache is empty) hold no timers at all.
+  private startSweep(): void {
+    if (this.timer !== null) return;
+    this.timer = setInterval(() => this.sweep(), this.sweepIntervalMs);
+    const t = this.timer as unknown as { unref?: () => void };
+    if (typeof t.unref === 'function') t.unref();
+  }
+
+  private stopSweep(): void {
+    if (this.timer === null) return;
+    clearInterval(this.timer);
+    this.timer = null;
   }
 
   private sweep(): void {
@@ -76,14 +102,6 @@ export class CacheStore {
     for (const [key, entry] of this.entries) {
       if (entry.staleUntil <= now) this.entries.delete(key);
     }
-  }
-
-  destroy(): void {
-    if (this.timer !== null) {
-      clearInterval(this.timer);
-      this.timer = null;
-    }
-    this.entries.clear();
-    this.refreshingKeys.clear();
+    if (this.entries.size === 0) this.stopSweep();
   }
 }

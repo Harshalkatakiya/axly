@@ -1,6 +1,8 @@
 /* global AbortController, FormData */
-import axios, {
+import {
   AxiosHeaders,
+  create as createAxios,
+  isAxiosError,
   AxiosInstance,
   AxiosProgressEvent,
   AxiosRequestConfig,
@@ -34,6 +36,10 @@ import { executeRequest } from './internal/executor.js';
 interface ResponseWithData {
   message: string;
 }
+
+type StateUpdater = (
+  update: Partial<StateData> | ((prev: StateData) => StateData)
+) => void;
 
 interface ConfigRuntime {
   config: AxlyConfig;
@@ -83,6 +89,40 @@ const formatAuthHeaderValue = (
   return `${scheme} ${token}`;
 };
 
+const resolveAccessToken = (config: AxlyConfig): string | null =>
+  config.multiToken ?
+    (config.tokenCallbacks?.getAccessToken?.() ?? config.accessToken ?? null)
+  : (config.token ?? null);
+
+const attachAuthHeader = (
+  reqConfig: AxiosRequestConfig,
+  config: AxlyConfig
+): void => {
+  const token = resolveAccessToken(config);
+  if (!token) return;
+  reqConfig.headers = reqConfig.headers ?? {};
+  (reqConfig.headers as Record<string, string>)['Authorization'] =
+    formatAuthHeaderValue(token, config.authScheme);
+};
+
+// Returns a progress listener that only fires when the rounded percentage
+// actually changes, so large transfers don't flood React with state updates.
+const createProgressListener = (
+  onPercent: (percent: number) => void
+): ((event: AxiosProgressEvent) => void) => {
+  let last = -1;
+  return (event) => {
+    if (!event.total) return;
+    const percent = Math.min(
+      100,
+      Math.round((event.loaded * 100) / event.total)
+    );
+    if (percent === last) return;
+    last = percent;
+    onPercent(percent);
+  };
+};
+
 export const createAxlyClient = <
   CM extends Record<string, AxlyConfig> = { default: AxlyConfig }
 >(
@@ -96,9 +136,9 @@ export const createAxlyClient = <
   const deduper = new InflightMap();
   const runtimes: Map<CMKey, ConfigRuntime> = new Map();
 
-  Object.entries(configs).forEach(([cfgId, config]) => {
+  for (const [cfgId, config] of Object.entries(configs)) {
     const configId = cfgId as CMKey;
-    const instance = axios.create({ baseURL: config.baseURL });
+    const instance = createAxios({ baseURL: config.baseURL });
 
     config.requestInterceptors?.forEach((interceptor) =>
       instance.interceptors.request.use(
@@ -152,14 +192,8 @@ export const createAxlyClient = <
       setDefaultHeader
     });
 
-    const initialToken =
-      config.multiToken ?
-        (config.tokenCallbacks?.getAccessToken?.() ??
-        config.accessToken ??
-        null)
-      : (config.token ?? null);
-    applyAccessToken(initialToken);
-  });
+    applyAccessToken(resolveAccessToken(config));
+  }
 
   const requireRuntime = (configId: CMKey): ConfigRuntime => {
     const rt = runtimes.get(configId);
@@ -167,37 +201,8 @@ export const createAxlyClient = <
     return rt;
   };
 
-  const getAccessToken = (
-    configId: CMKey = 'default' as CMKey
-  ): string | null => {
-    const { config } = requireRuntime(configId);
-    return config.multiToken ?
-        (config.tokenCallbacks?.getAccessToken?.() ??
-          config.accessToken ??
-          null)
-      : (config.token ?? null);
-  };
-
-  const attachAuthHeader = (
-    reqConfig: AxiosRequestConfig,
-    configId: CMKey
-  ): AxiosRequestConfig => {
-    const { config } = requireRuntime(configId);
-    const token = getAccessToken(configId);
-    if (token) {
-      reqConfig.headers = reqConfig.headers ?? {};
-      (reqConfig.headers as Record<string, string>)['Authorization'] =
-        formatAuthHeaderValue(token, config.authScheme);
-    }
-    return reqConfig;
-  };
-
   const applyStateReset = (
-    stateUpdater:
-      | ((
-          update: Partial<StateData> | ((prev: StateData) => StateData)
-        ) => void)
-      | undefined,
+    stateUpdater: StateUpdater | undefined,
     status: StateData['status']
   ): void => {
     if (!stateUpdater) return;
@@ -208,11 +213,7 @@ export const createAxlyClient = <
 
   const buildRequestConfig = <D>(
     options: RequestOptions<D, CMKey>,
-    stateUpdater:
-      | ((
-          update: Partial<StateData> | ((prev: StateData) => StateData)
-        ) => void)
-      | undefined,
+    stateUpdater: StateUpdater | undefined,
     abortController: AbortController | undefined
   ): AxiosRequestConfig => {
     const {
@@ -234,7 +235,8 @@ export const createAxlyClient = <
     const contentType =
       rawContentType ?? (isFormData ? undefined : 'application/json');
 
-    const headers: Record<string, string> = { ...(customHeaders ?? {}) };
+    const headers: Record<string, string> =
+      customHeaders ? { ...customHeaders } : {};
     if (contentType) headers['Content-Type'] = contentType as ContentType;
 
     const cfg: AxiosRequestConfig = {
@@ -245,33 +247,32 @@ export const createAxlyClient = <
       responseType,
       timeout,
       baseURL,
-      headers,
-      onUploadProgress: (progressEvent: AxiosProgressEvent) => {
-        const percent = Math.round(
-          (progressEvent.loaded * 100) / (progressEvent.total || 1)
-        );
+      headers
+    };
+
+    // Only register progress listeners when someone consumes them — axios
+    // skips progress tracking entirely when no listener is attached.
+    if (stateUpdater || onUploadProgress) {
+      cfg.onUploadProgress = createProgressListener((percent) => {
         stateUpdater?.((prev) => ({ ...prev, uploadProgress: percent }));
         onUploadProgress?.(percent);
-      },
-      onDownloadProgress: (progressEvent: AxiosProgressEvent) => {
-        const percent = Math.round(
-          (progressEvent.loaded * 100) / (progressEvent.total || 1)
-        );
+      });
+    }
+    if (stateUpdater || onDownloadProgress) {
+      cfg.onDownloadProgress = createProgressListener((percent) => {
         stateUpdater?.((prev) => ({ ...prev, downloadProgress: percent }));
         onDownloadProgress?.(percent);
-      }
-    };
+      });
+    }
     if (abortController) cfg.signal = abortController.signal;
     return cfg;
   };
 
   const request = async <T = unknown, D = unknown>(
     options: RequestOptions<D, CMKey>,
-    stateUpdater?: (
-      update: Partial<StateData> | ((prev: StateData) => StateData)
-    ) => void
+    stateUpdater?: StateUpdater
   ): Promise<AxiosResponse<T>> => {
-    const configId = (options.configId ?? ('default' as CMKey)) as CMKey;
+    const configId = options.configId ?? ('default' as CMKey);
     const rt = requireRuntime(configId);
     const { config, instance, tokenManager, applyAccessToken } = rt;
 
@@ -300,24 +301,19 @@ export const createAxlyClient = <
 
     const resolvedShouldRetry = shouldRetry ?? config.shouldRetry;
 
-    const isGetMethod = (method ?? 'GET').toUpperCase() === 'GET';
-    const cacheEnabled = cacheOpt !== false && isGetMethod;
-    const ttlMs =
-      typeof cacheOpt === 'object' && cacheOpt.ttl != null ?
-        cacheOpt.ttl
-      : 300_000;
-    const swrMs =
-      typeof cacheOpt === 'object' && cacheOpt.staleWhileRevalidate != null ?
-        cacheOpt.staleWhileRevalidate
-      : 0;
+    const upperMethod = method ? method.toUpperCase() : 'GET';
+    const isGetMethod = upperMethod === 'GET';
+    const cacheEnabled = isGetMethod && cacheOpt !== false;
+    const shouldDedupe = isGetMethod && (dedupe || !!config.dedupeRequests);
+    const cacheObj = typeof cacheOpt === 'object' ? cacheOpt : undefined;
+    const ttlMs = cacheObj?.ttl ?? 300_000;
+    const swrMs = cacheObj?.staleWhileRevalidate ?? 0;
 
-    const cacheKey = buildRequestKey(
-      method,
-      url,
-      params,
-      configId,
-      customHeaders
-    );
+    // The key is only needed for cache/dedupe; skip the serialization otherwise.
+    const cacheKey =
+      cacheEnabled || shouldDedupe ?
+        buildRequestKey(upperMethod, url, params, configId, customHeaders)
+      : '';
 
     // Cache lookup
     if (cacheEnabled) {
@@ -334,7 +330,7 @@ export const createAxlyClient = <
                 undefined,
                 undefined
               );
-              attachAuthHeader(bgRequestConfig, configId);
+              attachAuthHeader(bgRequestConfig, config);
               const fresh = await executeRequest<T>({
                 instance,
                 requestConfig: bgRequestConfig,
@@ -343,7 +339,7 @@ export const createAxlyClient = <
                 tokenManager,
                 applyAccessToken,
                 reapplyAuthHeader: () =>
-                  attachAuthHeader(bgRequestConfig, configId),
+                  attachAuthHeader(bgRequestConfig, config),
                 shouldRetry: resolvedShouldRetry
               });
               cache.set(cacheKey, fresh, ttlMs, swrMs);
@@ -359,7 +355,6 @@ export const createAxlyClient = <
     }
 
     // Deduplication
-    const shouldDedupe = (dedupe || config.dedupeRequests) && isGetMethod;
     if (shouldDedupe) {
       const inflight = deduper.get<T>(cacheKey);
       if (inflight) return inflight;
@@ -379,7 +374,7 @@ export const createAxlyClient = <
       stateUpdater,
       abortController
     );
-    attachAuthHeader(requestConfig, configId);
+    attachAuthHeader(requestConfig, config);
 
     const handleSuccess = (response: AxiosResponse<T>): AxiosResponse<T> => {
       applyStateReset(stateUpdater, 'success');
@@ -407,7 +402,7 @@ export const createAxlyClient = <
       if (err instanceof CancelledError) throw err;
       if (err instanceof AuthError) throw err;
       if (err instanceof RequestError) throw err;
-      if (axios.isAxiosError(err)) {
+      if (isAxiosError(err)) {
         if (errorToast && effectiveToastHandler) {
           const responseData = err.response?.data;
           const errorMessage =
@@ -451,7 +446,7 @@ export const createAxlyClient = <
           retry,
           tokenManager,
           applyAccessToken,
-          reapplyAuthHeader: () => attachAuthHeader(requestConfig, configId),
+          reapplyAuthHeader: () => attachAuthHeader(requestConfig, config),
           shouldRetry: resolvedShouldRetry,
           onCancel
         });
@@ -552,6 +547,7 @@ export const createAxlyClient = <
     runtimes.forEach((rt) => rt.tokenManager.clear());
     runtimes.clear();
     emitter.emit('destroy');
+    emitter.clear();
   };
 
   const on = (event: string, fn: EventHandler): (() => void) =>

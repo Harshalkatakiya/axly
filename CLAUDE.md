@@ -11,7 +11,7 @@ Axly is a powerful and flexible HTTP client library built on top of Axios, desig
 ```bash
 bun run build           # tsc — emits to dist/ (no bundler)
 bun run watch           # tsc --watch
-bun run lint            # eslint . --fix
+bun run lint            # oxlint --fix (config: .oxlintrc.json)
 bun run prettier:check  # prettier -c .
 bun run prettier        # prettier -w -u .
 bun run release         # tsc && npm version patch && npm publish --access public --tag latest
@@ -21,12 +21,12 @@ There is no test suite. Husky `pre-commit` runs `lint-staged` → `bun run lint`
 
 ## Conventions
 
-- TypeScript `strict: true`, `"@typescript-eslint/no-explicit-any": "error"` — **never** use `any`. Use `unknown` + type guards (see `isAxlyConfig`, `hasMessageInResponse`).
+- TypeScript `strict: true`, `"typescript/no-explicit-any": "error"` (oxlint) — **never** use `any`. Use `unknown` + type guards (see `isAxlyConfig`, `hasMessageInResponse`).
 - No JSDoc type annotations — TS handles types.
 - Module resolution is `nodenext`: imports **must** use explicit `.js` extensions even when importing `.ts`/`.tsx` sources.
 - `verbatimModuleSyntax: false`, so `import type` is optional but preferred for type-only imports (hooks use it consistently).
 - Ignore unused vars/args prefixed with `_` (`argsIgnorePattern: '^_'`).
-- The `/* global AbortController */` comment at the top of `index.ts` and `client.ts` is intentional — it satisfies ESLint without pulling DOM globals into Node-targeted files.
+- The `/* global AbortController */` comment at the top of `index.ts` and `client.ts` is intentional — it declares the globals without pulling DOM globals into Node-targeted files.
 
 ## Version bumping & publishing
 
@@ -36,5 +36,5 @@ There is no test suite. Husky `pre-commit` runs `lint-staged` → `bun run lint`
 
 - **No `any` TypeScript types** — use proper types or generics throughout
 - **No JSDoc comments** for type annotations
-- **Pre-commit hooks** (Husky + lint-staged) auto-run ESLint + Prettier on every commit
+- **Pre-commit hooks** (Husky + lint-staged) auto-run Prettier (lint-staged), then oxlint and `tsc`, on every commit
 - Use skills, context7, and deepwiki MCPs when relevant

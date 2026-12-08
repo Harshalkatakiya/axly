@@ -26,6 +26,6 @@
     "verbatimModuleSyntax": false,
     "typeRoots": ["./src/types", "./node_modules/@types"]
   },
-  "include": ["src/**/*", "eslint.config.js", "prettier.config.js"],
+  "include": ["src/**/*", "prettier.config.js"],
   "exclude": ["node_modules", "./dist", "./build"]
 }

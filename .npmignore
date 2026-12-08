@@ -2,8 +2,7 @@ scripts/
 tests/
 .bun/
 tsconfig.json
-.eslintrc.json
-.eslintignore
+.oxlintrc.json
 .prettierrc
 .prettierignore
 node_modules/

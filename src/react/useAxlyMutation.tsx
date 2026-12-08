@@ -6,6 +6,7 @@ import type {
   RequestOptions,
   RequestStatus
 } from '../types/index.js';
+import useLatest from './useLatest.js';
 
 const useAxlyMutation = <
   T = unknown,
@@ -21,12 +22,9 @@ const useAxlyMutation = <
   const [status, setStatus] = useState<RequestStatus>('idle');
 
   const mountedRef = useRef(true);
-  const onSuccessRef = useRef(onSuccess);
-  onSuccessRef.current = onSuccess;
-  const onErrorRef = useRef(onError);
-  onErrorRef.current = onError;
-  const onSettledRef = useRef(onSettled);
-  onSettledRef.current = onSettled;
+  const onSuccessRef = useLatest(onSuccess);
+  const onErrorRef = useLatest(onError);
+  const onSettledRef = useLatest(onSettled);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -60,7 +58,7 @@ const useAxlyMutation = <
         throw normalizedError;
       }
     },
-    [client]
+    [client, onSuccessRef, onErrorRef, onSettledRef]
   );
 
   const mutate = useCallback(

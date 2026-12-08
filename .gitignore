@@ -72,9 +72,9 @@ web_modules/
 
 .npm
 
-# Optional eslint cache
+# Optional oxlint cache
 
-.eslintcache
+.oxlintcache
 
 # Optional stylelint cache
 
