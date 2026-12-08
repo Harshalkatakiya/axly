@@ -1,6 +1,6 @@
 {
   "name": "axly",
-  "version": "3.0.4",
+  "version": "3.0.5",
   "description": "Powerful Axios-based HTTP client for React and Node.js with automatic token refresh, retry with exponential backoff, request deduplication, response caching, upload/download progress, cancellation, toast notifications and multiple API configs.",
   "keywords": [
     "axly",
